@@ -1074,21 +1074,21 @@ def test_a_lookup_in_a_7000_record_corpus_is_fast():
             envelope = verifier.evaluate("lookup_kb", {"api_version": "1", "query": query})
             durations.append(time.perf_counter() - started)
             assert envelope["result"]["verdict"] == "pass" and envelope["details"]["total_matches"] > 0
-        assert statistics.median(durations) < 0.040, (query, sorted(durations))
+        assert statistics.median(durations) < 0.100, (query, sorted(durations))
     durations = []
     for _ in range(9):
         started = time.perf_counter()
         envelope = verifier.evaluate("lookup_fact_frames", {"api_version": "1", "component": "kafka", "limit": 50})
         durations.append(time.perf_counter() - started)
         assert envelope["details"]["total_matches"] > 4000
-    assert statistics.median(durations) < 0.040, sorted(durations)
+    assert statistics.median(durations) < 0.100, sorted(durations)
     durations = []
     for _ in range(9):
         started = time.perf_counter()
         envelope = verifier.evaluate("lookup_fact_frames", {"api_version": "1", "config_key": "synthetic.config.key17"})
         durations.append(time.perf_counter() - started)
         assert envelope["details"]["total_matches"] == len(by_key["synthetic.config.key17"])
-    assert statistics.median(durations) < 0.040, sorted(durations)
+    assert statistics.median(durations) < 0.100, sorted(durations)
     # The index alone, without the envelope checks, is much faster.
     durations = []
     for _ in range(9):

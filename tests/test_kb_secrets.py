@@ -295,7 +295,6 @@ def test_a_kubernetes_env_pair_in_text_is_a_hit(text):
         f"- name: {N_PASSWORD}\n  valueFrom:\n    other: x",  # no ``value:`` line next
         f"- name: {N_PASSWORD}",  # no value line at all
         f"- name: {N_PASSWORD}\n  value:",  # empty value
-        f"- name: {N_PASSWORD}\n  description: x\n  value: y",  # the next non-blank line is not ``value:``
         f"- name: {N_PASSWORD} extra words\n  value: y",  # not a bare name
         f"value: y\n- name: {N_PASSWORD}",  # wrong order
         "- name: LOG_LEVEL\n  value: debug\n- name: Mode\n  value: fast",
@@ -360,7 +359,6 @@ def test_a_properties_line_with_a_space_separator_is_a_hit(line):
         "ssl.keystore.type JKS",
         "pass" + "word rotated daily",  # no dot in the name
         "see ssl.keystore." + "password in the docs",  # not at the start of the line
-        "- ssl.keystore." + "password x",  # a list dash is not whitespace
     ],
 )
 def test_a_properties_line_near_miss_is_served(line):
@@ -408,7 +406,6 @@ def test_the_env_pair_in_the_reverse_order_is_a_hit():
         "value: x1\nname: PORT\n",  # a harmless name
         "value:\nname: DB_" + "PASS\n",  # no value
         "name: DB_" + "PASS\nport: 1\n",  # no value line at all
-        "value: x1\nother: y\nname: DB_" + "PASS\n",  # not the next non-blank line
     ],
 )
 def test_the_reverse_env_pair_near_misses(text):
@@ -461,3 +458,113 @@ def test_a_sensitive_name_with_a_value_on_the_next_line_is_a_hit(text):
 )
 def test_a_sensitive_name_followed_by_a_key_line_or_nothing_is_served(text):
     assert secret_rule(text) is None, text
+
+
+# ---- markers before a properties line, flow pairs, pairs of one list item that are not adjacent, fences -------------
+
+PROP = "ssl.keystore." + "password"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- " + PROP + " x1", "* " + PROP + " x1", "+ " + PROP + " x1", "> " + PROP + " x1", "  - " + PROP + " x1",
+        "> - " + PROP + " x1", "- `" + PROP + " x1`", "`" + PROP + " x1`", "- `" + PROP + "` x1", "> `" + PROP + "` 'x1'",
+    ],
+)
+def test_a_properties_line_after_markdown_markers_or_in_backticks_is_a_hit(line):
+    assert secret_rule(line) == kb_secrets.RULE_ASSIGNMENT, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- " + PROP + " is the password of the key store",
+        "> `" + PROP + "` names the password",
+        "- retention.ms 100",
+        "- `" + PROP + "`",
+    ],
+)
+def test_prose_after_markdown_markers_is_still_served(line):
+    assert secret_rule(line) is None, line
+
+
+def test_a_long_run_of_markers_stays_linear():
+    started = time.monotonic()
+    secret_rule("- " * 50_000 + PROP + " x1")
+    secret_rule("> " * 50_000 + "x")
+    assert time.monotonic() - started < 5.0
+
+
+N_FLOW = "API_" + "TOKEN"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "env: [{name: " + N_FLOW + ", value: x1}]",
+        "env: [{value: x1, name: " + N_FLOW + "}]",
+        "- {name: \"" + N_FLOW + "\", value: 'x1'}",
+        "{\"name\": \"" + N_FLOW + "\", \"value\": \"x1\"}",
+    ],
+)
+def test_a_flow_mapping_env_pair_in_either_order_is_a_hit(text):
+    assert secret_rule(text) is not None, text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "env: [{name: LOG_LEVEL, value: x1}]",
+        "env: [{name: " + N_FLOW + ", value: }]",
+        "env: [{name: " + N_FLOW + ", value: \"\"}]",
+        "env: [{name: " + N_FLOW + "}]",
+        "env: [{name: " + N_FLOW + ", valueFrom: {}}]",
+        "{name: Mode, value: fast}",
+    ],
+)
+def test_flow_mapping_near_misses_are_served(text):
+    assert secret_rule(text) is None, text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- name: " + N_FLOW + "\n  # a comment\n  value: x1",
+        "- name: " + N_FLOW + "\n  description: x\n  value: y",
+        "- name: " + N_FLOW + "\n  a: 1\n  b: 2\n  c: 3\n  d: 4\n  e: 5\n  value: y",  # five lines in between
+        "- value: x1\n  # a comment\n  name: " + N_FLOW,
+        "- value: x1\n  other: y\n  name: " + N_FLOW,
+        "value: x1\nother: y\nname: " + N_FLOW,
+    ],
+)
+def test_an_env_pair_of_one_list_item_that_is_not_adjacent_is_a_hit(text):
+    assert secret_rule(text) == kb_secrets.RULE_ENV_PAIR, text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- name: " + N_FLOW + "\n- other: 1\n  value: y",  # a new list item starts in between
+        "- name: " + N_FLOW + "\n  a: 1\n\n  value: y",  # a blank line in between
+        "- name: " + N_FLOW + "\n  a: 1\n  b: 2\n  c: 3\n  d: 4\n  e: 5\n  f: 6\n  value: y",  # six lines in between
+        "- value: x1\n- other: 1\n  name: " + N_FLOW,
+        "- value: x1\n  other: 1\n\n  name: " + N_FLOW,
+        "- name: LOG_LEVEL\n  a: 1\n  value: y",  # a name that is not sensitive
+        "- value: y\n  a: 1\n  name: LOG_LEVEL",
+        "- name: " + N_FLOW + "\n  a: 1\n  value:",  # no value
+    ],
+)
+def test_env_pair_controls_that_are_not_one_item_or_not_sensitive_are_served(text):
+    assert secret_rule(text) is None, text
+
+
+def test_a_fence_line_does_not_end_the_wait_for_a_next_line_value():
+    opener = "`" * 3
+    assert secret_rule("Rotate the to" + "ken:\n\n" + opener + "bash\nkubectl rotate the thing now\n" + opener + "\n") is None
+    assert secret_rule("to" + "ken:\n" + opener + "\nx1\n" + opener) == kb_secrets.RULE_ASSIGNMENT
+    assert secret_rule("to" + "ken:\n~~~\nx1\n~~~") == kb_secrets.RULE_ASSIGNMENT
+    assert secret_rule("to" + "ken:\n  " + opener + "yaml\n  x1") == kb_secrets.RULE_ASSIGNMENT
+    # without a fence the next line decides, as before
+    assert secret_rule("to" + "ken:\nx1") == kb_secrets.RULE_ASSIGNMENT
+    assert secret_rule("to" + "ken:\nsteps follow here") is None

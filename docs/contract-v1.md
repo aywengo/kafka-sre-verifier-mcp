@@ -1634,17 +1634,24 @@ a document is parsed (a YAML file; Markdown front matter).
    key line (optional indentation, an optional `- `, a name of letters, digits, `_`, `.` and `-`,
    optional quotes, then `:`), so that a nested mapping such as a `secretKeyRef:` block with `name:`
    and `key:` children is served, a value on its own line is refused, and a next line of two or more
-   tokens is prose and is served; a Java-properties line, that
-   is a line that starts (after optional whitespace) with an overlay-sensitive name that contains a
-   `.`, then whitespace and exactly one token (`<name> <value>`, quotes and backticks stripped; two or
+   tokens is prose and is served. A line that opens or closes a code fence (three or more backticks
+   or tildes after optional indentation, with an optional info string) is not a value and does not
+   end the wait: the rule looks at the next non-blank line after it. Also a hit: a Java-properties
+   line, that is a line that starts (after optional whitespace, any run of Markdown markers `-`, `*`,
+   `+` or `>` each followed by whitespace, and backticks) with an overlay-sensitive name that contains
+   a `.`, then whitespace and exactly one token (`<name> <value>`, quotes and backticks stripped; two or
    more tokens are a sentence and are served); a Markdown table
    row with a cell that is an overlay-sensitive name followed by a non-empty cell; the flag forms
    `--<name> <value>` and `--<name>=<value>` with an overlay-sensitive `<name>`; and the Kubernetes
    environment variable pair written as text, a line `name: <overlay-sensitive name>` (a list dash
    and quotes allowed) followed by the next non-blank line `value: <something>`, and the same pair
    in the other order within one list item (a line `value: <something>`, which may start the item with
-   a dash, then the next non-blank line `name: <overlay-sensitive name>` without a dash of its own), so
-   a pair inside a Markdown code fence is found.
+   a dash, then the next non-blank line `name: <overlay-sensitive name>` without a dash of its own), and
+   the two members on one line (a flow mapping `{name: <overlay-sensitive name>, value: <something>}`,
+   in either order). The two lines of a pair that are not adjacent are still a pair when they belong
+   to the same list item: the name line or the value line stays pending for at most 5 lines, and ends at
+   a blank line or at a line that starts a list item (a dash after optional indentation). Blank lines
+   do not separate two adjacent lines. So a pair inside a Markdown code fence is found.
 4. Value shapes anywhere in the text: any `-----BEGIN [A-Z ]+-----` line; `AKIA` or `ASIA` followed
    by 16 upper-case letters or digits; `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` followed by 20 or
    more letters or digits; `github_pat_`; `glpat-`; `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-` or `xoxs-`;
@@ -1730,6 +1737,11 @@ deterministic scan cannot catch:
   after a sensitive name and a colon;
 - a value that sits on a later line than its name and itself looks like a key line (it holds a
   colon after a name-shaped first word);
+- a name written with an invisible or combining character outside category `Cf` (a combining grapheme
+  joiner, a variation selector, a no-break space, a Hangul filler): the name no longer matches;
+- an env pair whose two lines are more than 5 lines apart, are separated by a blank line or by the
+  start of another list item, or are written in a block scalar or any other shape than the line forms
+  above;
 - a secret embedded in a file or directory name that has no secret shape: the name is served inside
   the record `id` and `source.path`.
 

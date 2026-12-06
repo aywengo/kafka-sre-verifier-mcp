@@ -50,8 +50,18 @@ _ENV_VALUE = re.compile(r"""^\s*value\s*:\s*\S""")
 # ``name: <sensitive name>`` line of the same item, so with no dash of its own.
 _ENV_VALUE_ANY = re.compile(r"""^\s*(?:-\s*)?value\s*:\s*\S""")
 _ENV_NAME_SAME_ITEM = re.compile(r"""^\s*name\s*:\s*["']?([A-Za-z0-9_.-]{1,100})["']?\s*$""")
-# Java properties with a space separator: a dotted name at the start of the line, whitespace, a value.
-_PROPERTY = re.compile(r"[ \t]*([A-Za-z0-9_.-]{1,100})[ \t]+")
+# Java properties with a space separator: a dotted name at the start of the line, whitespace, a value. Markdown
+# markers (``-``, ``*``, ``+``, ``>``, each followed by whitespace) and backticks may come before the name; each
+# marker consumes a character, so the match is linear.
+_PROPERTY = re.compile(r"[ \t]*(?:[-*+>][ \t]+)*`*([A-Za-z0-9_.-]{1,100})`*[ \t]+")
+# ``name: X`` and ``value: y`` as members of one line (a flow mapping), in either order.
+_FLOW_NAME = re.compile(r"""(?<![A-Za-z0-9_.-])["']?name["']?\s*:\s*["']?([A-Za-z0-9_.-]{1,100})""")
+_FLOW_VALUE = re.compile(r"""(?<![A-Za-z0-9_.-])["']?value["']?\s*:\s*["']?[^\s'"`,}\]]""")
+# A line that starts a list item, and a line that opens or closes a code fence.
+_ITEM = re.compile(r"[ \t]*-(?:[ \t]|$)")
+_FENCE = re.compile(r"[ \t]*(?:`{3,}|~{3,})")
+#: How many lines may lie between the two lines of an env pair of one list item.
+_PAIR_SPAN = 5
 # A key line of a mapping: indentation, an optional list dash, a name, optional quotes, then ``:``.
 _KEY_LINE = re.compile(r"""[ \t]*(?:-[ \t]+)?["']?[A-Za-z0-9_.-]{1,100}["']?[ \t]*:""")
 
@@ -130,6 +140,15 @@ def _property(line: str) -> bool:
     return len(line[match.end():].strip(" \t'\"`").split()) == 1
 
 
+def _flow_env_pair(line: str) -> bool:
+    """``{name: <sensitive name>, value: <something>}``: both members on one line, in either order."""
+    if "name" not in line or "value" not in line:
+        return False
+    if _FLOW_VALUE.search(line) is None:
+        return False
+    return any(overlay_sensitive_name(match.group(1)) for match in _FLOW_NAME.finditer(line))
+
+
 def _table_row(line: str) -> bool:
     if "|" not in line:
         return False
@@ -169,29 +188,52 @@ def _value_shape(text: str) -> bool:
 
 def _line_rule(text: str, *, string_rules: bool) -> str | None:
     """The per-line rules of 3.2: the string rules (when asked), the assignment forms and the multi-line pairs."""
-    pending_name = False  # the previous non-blank line was ``name: <sensitive name>``
-    pending_value = False  # the previous non-blank line was ``value: <something>``
+    # Each pending state is ``None`` or ``[lines seen since, a blank line seen]``.
+    pending_name: list[int] | None = None  # the line ``name: <sensitive name>`` was seen
+    pending_value: list[int] | None = None  # the line ``value: <something>`` was seen
     pending_empty = False  # the previous non-blank line was a sensitive name and a separator with no value
     for line in text.split("\n"):
-        if line.strip():
-            if pending_name and _ENV_VALUE.match(line):
+        if not line.strip():
+            for state in (pending_name, pending_value):
+                if state is not None:
+                    state[1] = 1
+        elif _FENCE.match(line):
+            pass  # a fence line is not a value and does not end the wait for one
+        else:
+            if pending_name is not None and _ENV_VALUE.match(line) and _near(pending_name):
                 return RULE_ENV_PAIR
-            if pending_value and _ENV_NAME_SAME_ITEM.match(line) and _env_name(line):
+            if pending_value is not None and _ENV_NAME_SAME_ITEM.match(line) and _env_name(line) and _near(pending_value):
                 return RULE_ENV_PAIR
             if pending_empty and _KEY_LINE.match(line) is None and _single_token(line):
                 return RULE_ASSIGNMENT
-            pending_name = _env_name(line)
-            pending_value = _ENV_VALUE_ANY.match(line) is not None
+            if _ITEM.match(line):
+                pending_name = pending_value = None  # a new list item: the pair of the old one is over
+            for state in (pending_name, pending_value):
+                if state is not None:
+                    state[0] += 1
+            if pending_name is not None and pending_name[0] > _PAIR_SPAN:
+                pending_name = None
+            if pending_value is not None and pending_value[0] > _PAIR_SPAN:
+                pending_value = None
+            if _env_name(line):
+                pending_name = [0, 0]
+            if _ENV_VALUE_ANY.match(line) is not None:
+                pending_value = [0, 0]
             pending_empty = _empty_assignment(line)
         if string_rules and secret_scan.string_rule(line):
             return RULE_STRING
-        if _assignment(line) or _property(line):
+        if _assignment(line) or _property(line) or _flow_env_pair(line):
             return RULE_ASSIGNMENT
         if _table_row(line):
             return RULE_TABLE_ROW
         if _flag(line):
             return RULE_FLAG
     return None
+
+
+def _near(state: list[int]) -> bool:
+    """The other line of the pair is adjacent (blank lines do not count), or within the span with no blank line."""
+    return state[0] == 0 or (state[1] == 0 and state[0] <= _PAIR_SPAN)
 
 
 def secret_rule(text: str) -> str | None:
