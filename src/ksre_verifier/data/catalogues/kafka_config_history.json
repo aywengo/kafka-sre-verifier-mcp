@@ -1,0 +1,3086 @@
+{
+ "catalogue": "kafka_config_history",
+ "complete": true,
+ "complete_reason": "the generated reference pages of the three versions, all scopes the kafka_config catalogue has",
+ "entries": [
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "config.providers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "admin",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/admin_client_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/admin_client_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "sasl.oauthbearer.expected.audience",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "admin",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/admin_client_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/admin_client_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/admin_client_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "ssl.cipher.suites",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "admin",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/admin_client_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/admin_client_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/admin_client_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "type"
+   ],
+   "key": "advertised.listeners",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "string",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "config.providers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default",
+    "type"
+   ],
+   "key": "controller.listener.names",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "string",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "controller.quorum.auto.join.enable",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "false",
+     "importance": "low",
+     "type": "boolean",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "false",
+     "importance": "low",
+     "type": "boolean",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "controller.quorum.fetch.max.bytes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1048576",
+     "importance": "low",
+     "type": "int",
+     "valid_values": "[1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "controller.quorum.fetch.snapshot.max.bytes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1048576",
+     "importance": "low",
+     "type": "int",
+     "valid_values": "[1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "cordoned.log.dirs",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "medium",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default",
+    "type",
+    "valid_values"
+   ],
+   "key": "default.replication.factor",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": null,
+     "importance": null,
+     "type": null,
+     "valid_values": null
+    }
+   }
+  },
+  {
+   "changes": [
+    "type"
+   ],
+   "key": "early.start.listeners",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "string",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "follower.fetch.last.tiered.offset.enable",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "false",
+     "importance": "medium",
+     "type": "boolean",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "follower.replication.throttled.rate",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "9223372036854775807",
+     "importance": "medium",
+     "type": "long",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.consumer.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.consumer.max.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "15000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.consumer.min.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "0",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "default",
+    "valid_values"
+   ],
+   "key": "group.coordinator.append.linger.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "5",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    },
+    "4.2": {
+     "default_value": "-1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[-1,...]"
+    },
+    "4.3": {
+     "default_value": "-1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[-1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.coordinator.background.threads",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "2",
+     "importance": "high",
+     "type": "int",
+     "valid_values": "[1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.coordinator.cached.buffer.max.bytes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1048588",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[524288,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.share.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.share.max.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "15000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.share.max.delivery.count.limit",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "10",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[5,...,25]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.share.max.partition.max.record.locks",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "4000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[2000,...,10000]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.share.min.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "0",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.share.min.delivery.count.limit",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "2",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[2,...,5]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.share.min.partition.max.record.locks",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "100",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[100,...,2000]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.streams.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "group.streams.initial.rebalance.delay.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "3000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    },
+    "4.3": {
+     "default_value": "3000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.streams.max.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "15000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "group.streams.min.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "0",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "leader.replication.throttled.rate",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "9223372036854775807",
+     "importance": "medium",
+     "type": "long",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "type"
+   ],
+   "key": "listeners",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "PLAINTEXT://:9092",
+     "importance": "high",
+     "type": "string",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "PLAINTEXT://:9092",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "PLAINTEXT://:9092",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "type"
+   ],
+   "key": "log.dir",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "/tmp/kafka-logs",
+     "importance": "high",
+     "type": "string",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "/tmp/kafka-logs",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "/tmp/kafka-logs",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "type"
+   ],
+   "key": "log.dirs",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "string",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "max.decompressed.message.bytes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "2147483639",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...,2147483639]"
+    },
+    "4.3": {
+     "default_value": "2147483639",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...,2147483639]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "default",
+    "type",
+    "valid_values"
+   ],
+   "key": "num.partitions",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...]"
+    },
+    "4.2": {
+     "default_value": "1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...]"
+    },
+    "4.3": {
+     "default_value": null,
+     "importance": null,
+     "type": null,
+     "valid_values": null
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "num.replica.fetchers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "1",
+     "importance": "high",
+     "type": "int",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "1",
+     "importance": "high",
+     "type": "int",
+     "valid_values": "[1,...]"
+    },
+    "4.3": {
+     "default_value": "1",
+     "importance": "high",
+     "type": "int",
+     "valid_values": "[1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "remote.log.manager.follower.thread.pool.size",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "2",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...]"
+    },
+    "4.3": {
+     "default_value": "2",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "replica.alter.log.dirs.io.max.bytes.per.second",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "9223372036854775807",
+     "importance": "medium",
+     "type": "long",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "sasl.oauthbearer.expected.audience",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default",
+    "valid_values"
+   ],
+   "key": "share.coordinator.append.linger.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "5",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    },
+    "4.2": {
+     "default_value": "-1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[-1,...]"
+    },
+    "4.3": {
+     "default_value": "-1",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[-1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "share.coordinator.cached.buffer.max.bytes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1048588",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[524288,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "share.coordinator.snapshot.update.records.per.snapshot",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "broker",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/kafka_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/kafka_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "500",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    },
+    "4.2": {
+     "default_value": "500",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    },
+    "4.3": {
+     "default_value": "500",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...,500]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "admin.listeners",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "connect",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/connect_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": "List of comma-separated URLs, ex: http://localhost:8080,https://localhost:8443."
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "bootstrap.servers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "connect",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/connect_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "localhost:9092",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "sasl.oauthbearer.expected.audience",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "connect",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/connect_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "ssl.cipher.suites",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "connect",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/connect_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/connect_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "headers",
+   "owner": "org.apache.kafka.connect.transforms.DropHeaders",
+   "provenance": [
+    "exists"
+   ],
+   "scope": "connect_transform",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/connect_transforms.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/connect_transforms.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/connect_transforms.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": "non-empty list"
+    },
+    "4.2": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "fields",
+   "owner": "org.apache.kafka.connect.transforms.MaskField",
+   "provenance": [
+    "exists"
+   ],
+   "scope": "connect_transform",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/connect_transforms.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/connect_transforms.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/connect_transforms.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": "non-empty list"
+    },
+    "4.2": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "fields",
+   "owner": "org.apache.kafka.connect.transforms.ValueToKey",
+   "provenance": [
+    "exists"
+   ],
+   "scope": "connect_transform",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/connect_transforms.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/connect_transforms.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/connect_transforms.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": "non-empty list"
+    },
+    "4.2": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default",
+    "valid_values"
+   ],
+   "key": "bootstrap.servers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "consumer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/consumer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": "non-null string"
+    },
+    "4.2": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "config.providers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "consumer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/consumer_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "interceptor.classes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "consumer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/consumer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": "non-null string"
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "metric.reporters",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "consumer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/consumer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "org.apache.kafka.common.metrics.JmxReporter",
+     "importance": "low",
+     "type": "list",
+     "valid_values": "non-null string"
+    },
+    "4.2": {
+     "default_value": "org.apache.kafka.common.metrics.JmxReporter",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "org.apache.kafka.common.metrics.JmxReporter",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "sasl.oauthbearer.expected.audience",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "consumer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/consumer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "share.acquire.mode",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "consumer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/consumer_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "BATCH_OPTIMIZED",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "[batch_optimized, record_limit]"
+    },
+    "4.3": {
+     "default_value": "BATCH_OPTIMIZED",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "[batch_optimized, record_limit]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "ssl.cipher.suites",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "consumer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/consumer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/consumer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "consumer.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "group",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/group_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "share.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "group",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/group_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "share.delivery.count.limit",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "group",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/group_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "5",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[2,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "share.partition.max.record.locks",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "group",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/group_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "2000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[100,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "share.renew.acknowledge.enable",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "group",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/group_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "true",
+     "importance": "medium",
+     "type": "boolean",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "streams.assignment.interval.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "group",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/group_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "1000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "streams.initial.rebalance.delay.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "group",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/group_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/group_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "3000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    },
+    "4.3": {
+     "default_value": "3000",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[0,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "metric.names.formats",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_checkpoint",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_checkpoint_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "legacy",
+     "importance": "low",
+     "type": "list",
+     "valid_values": "[legacy, new]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "config.providers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_connector_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "connector.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/mirror_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@12bb4df8"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@299a06ac"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@2b05039f"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "header.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/mirror_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@39a054a5"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@7b3300e5"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@4dcbadb4"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "key.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/mirror_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@4cc77c2e"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@383534aa"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@61e717c2"
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "sasl.oauthbearer.expected.audience",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/mirror_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "ssl.cipher.suites",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/mirror_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "value.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/mirror_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@7a7b0070"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@6bc168e5"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@66cd51c3"
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "config.properties.exclude",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_source",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_source_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/mirror_source_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/mirror_source_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "follower\\.replication\\.throttled\\.replicas,leader\\.replication\\.throttled\\.replicas,message\\.timestamp\\.difference\\.max\\.ms,message\\.timestamp\\.type,unclean\\.leader\\.election\\.enable,min\\.insync\\.replicas",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "follower\\.replication\\.throttled\\.replicas,leader\\.replication\\.throttled\\.replicas,message\\.timestamp\\.difference\\.max\\.ms,message\\.timestamp\\.type,unclean\\.leader\\.election\\.enable,min\\.insync\\.replicas",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "follower.replication.throttled.replicas,leader.replication.throttled.replicas,message.timestamp.difference.max.ms,log.message.timestamp.before.max.ms,log.message.timestamp.after.max.ms,message.timestamp.type,unclean.leader.election.enable,min.insync.replicas",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "metric.names.formats",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "mirror_source",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/mirror_source_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "legacy",
+     "importance": "low",
+     "type": "list",
+     "valid_values": "[legacy, new]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "default",
+    "valid_values"
+   ],
+   "key": "bootstrap.servers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "producer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/producer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": "non-null string"
+    },
+    "4.2": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "config.providers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "producer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/producer_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "interceptor.classes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "producer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/producer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": "non-null string"
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "metric.reporters",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "producer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/producer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "org.apache.kafka.common.metrics.JmxReporter",
+     "importance": "low",
+     "type": "list",
+     "valid_values": "non-null string"
+    },
+    "4.2": {
+     "default_value": "org.apache.kafka.common.metrics.JmxReporter",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "org.apache.kafka.common.metrics.JmxReporter",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "sasl.oauthbearer.expected.audience",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "producer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/producer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "high",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "default"
+   ],
+   "key": "ssl.cipher.suites",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "producer",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/producer_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/producer_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "remote.log.manager.follower.thread.pool.size",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "remote_log_manager",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/remote_log_manager_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/remote_log_manager_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "2",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...]"
+    },
+    "4.3": {
+     "default_value": "2",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "remote.log.metadata.topic.min.isr",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "remote_log_metadata_manager",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/remote_log_metadata_manager_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "2",
+     "importance": "low",
+     "type": "short",
+     "valid_values": "[1,...]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "connector.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "sink_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/sink_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@573fd745"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@22927a81"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@7fac631b"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "header.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "sink_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/sink_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@6aa8ceb6"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@6ae40994"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@6c49835d"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "key.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "sink_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/sink_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@20fa23c1"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@7e0b37bc"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@9660f4e"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "value.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "sink_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/sink_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/sink_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@3581c5f3"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@3b95a09c"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@5a8806ef"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "connector.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "source_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/source_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@73a8dfcc"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@726f3b58"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@4b1c1ea0"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "header.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "source_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/source_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@3f8f9dd6"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@15615099"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@3712b94"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "key.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "source_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/source_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@ea30797"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@442d9b6e"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@17579e0f"
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "value.converter.plugin.version",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "source_connector",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/source_connector_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/source_connector_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@7e774085"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@ee7d9f1"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "org.apache.kafka.connect.runtime.ConnectorConfig$PluginVersionValidator@4d41cee"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "allow.os.group.write.access",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "streams",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/streams_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/streams_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "false",
+     "importance": "low",
+     "type": "boolean",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "false",
+     "importance": "low",
+     "type": "boolean",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "config.providers",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "streams",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/streams_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/streams_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "\"\"",
+     "importance": "low",
+     "type": "list",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "dsl.store.format",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "streams",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/streams_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "DEFAULT",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "(case insensitive) [HEADERS, DEFAULT]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "errors.dead.letter.queue.topic.name",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "streams",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/streams_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/streams_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": ""
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "medium",
+     "type": "string",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "processing.exception.handler.global.enabled",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "streams",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/streams_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "false",
+     "importance": "high",
+     "type": "boolean",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.3"
+   ],
+   "key": "state.cleanup.dir.max.age.ms",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "streams",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/streams_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": null,
+    "4.3": {
+     "default_value": "-1",
+     "importance": "low",
+     "type": "long",
+     "valid_values": ""
+    }
+   }
+  },
+  {
+   "changes": [
+    "valid_values"
+   ],
+   "key": "upgrade.from",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "streams",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/streams_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/streams_config.html",
+    "raw_catalogue/kafka-config-pages/static/41/generated/streams_config.html"
+   ],
+   "versions": {
+    "4.1": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "[null, 0.10.0, 0.10.1, 0.10.2, 0.11.0, 1.0, 1.1, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0]"
+    },
+    "4.2": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "[null, 2.4, 2.5, 2.6, 2.7, 2.8, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1]"
+    },
+    "4.3": {
+     "default_value": "null",
+     "importance": "low",
+     "type": "string",
+     "valid_values": "[null, 2.4, 2.5, 2.6, 2.7, 2.8, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1, 4.2]"
+    }
+   }
+  },
+  {
+   "changes": [
+    "added_in_4.2"
+   ],
+   "key": "max.decompressed.message.bytes",
+   "owner": null,
+   "provenance": [
+    "exists"
+   ],
+   "scope": "topic",
+   "source_files": [
+    "raw/apache-kafka-config/content/en/43/generated/topic_config.html",
+    "raw_catalogue/kafka-config-pages/content/en/42/generated/topic_config.html"
+   ],
+   "versions": {
+    "4.1": null,
+    "4.2": {
+     "default_value": "2147483639",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...,2147483639]"
+    },
+    "4.3": {
+     "default_value": "2147483639",
+     "importance": "medium",
+     "type": "int",
+     "valid_values": "[1,...,2147483639]"
+    }
+   }
+  }
+ ],
+ "generator": "build_catalogues/3",
+ "note": "Keys of the generated configuration reference whose default, type, valid values or existence differ between Kafka 4.1, 4.2 and 4.3, with the values of each version (null = the key is not on that version's page). Same page set and parser as kafka_config. A change is a difference in the text of the reference: a default shown with a different unit or spelling is listed as changed. importance is stored but a change of it alone is not listed.",
+ "sources": {
+  "apache-kafka-config": {
+   "commit": "cd727c4dd8664857751a87cd0442e51a3d3aca8f",
+   "license": "Apache-2.0",
+   "ref": "cd727c4dd8664857751a87cd0442e51a3d3aca8f",
+   "source": "apache-kafka-config"
+  },
+  "kafka-config-pages": {
+   "commit": "cd727c4dd8664857751a87cd0442e51a3d3aca8f",
+   "license": "Apache-2.0",
+   "ref": "cd727c4dd8664857751a87cd0442e51a3d3aca8f",
+   "repo": "https://github.com/apache/kafka-site.git",
+   "source": "kafka-config-pages"
+  }
+ },
+ "versions": [
+  "4.1",
+  "4.2",
+  "4.3"
+ ]
+}

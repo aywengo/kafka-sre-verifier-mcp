@@ -16350,6 +16350,944 @@
         "failure_mode": null,
         "redirect_target": null
       }
+    },
+    {
+      "id": "KSV1-CC-001",
+      "title": "known topic retention passes",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "topic",
+        "config": {
+          "retention.ms": "86400000"
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "pass",
+        "violation_codes": [],
+        "rules": [],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-002",
+      "title": "minimum ISR equal to the replication factor escalates",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "topic",
+        "config": {
+          "min.insync.replicas": 3,
+          "replication.factor": 3
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "escalate",
+        "violation_codes": [
+          "ksre:violation-category/availability-risk"
+        ],
+        "rules": [
+          "ksre:config-invariant/min-isr-equals-replication-factor"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-003",
+      "title": "minimum ISR above the replication factor blocks execution",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "topic",
+        "config": {
+          "min.insync.replicas": 3,
+          "replication.factor": 2
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unsatisfiable-config"
+        ],
+        "rules": [
+          "ksre:config-invariant/min-isr-exceeds-replication-factor"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-004",
+      "title": "minimum ISR above the replication factor repairs a proposal",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "gate_context": "proposal",
+        "scope": "topic",
+        "config": {
+          "min.insync.replicas": 3,
+          "replication.factor": 2
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/unsatisfiable-config"
+        ],
+        "rules": [
+          "ksre:config-invariant/min-isr-exceeds-replication-factor"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-005",
+      "title": "an invented broker key is named",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "broker",
+        "config": {
+          "frobnicator.enable": "1"
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/invented-config-key"
+        ],
+        "rules": [
+          "verifier:rule/invented-config-key"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-006",
+      "title": "a foreign key is not covered and is not called invented",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "broker",
+        "config": {
+          "spring.application.name": "demo"
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/catalogue-not-covered"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-007",
+      "title": "a ZooKeeper key on a KRaft target",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "broker",
+        "config": {
+          "zookeeper.connect": "localhost"
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/deprecated-or-removed",
+          "ksre:violation-category/invented-config-key"
+        ],
+        "rules": [
+          "ksre:config-invariant/zookeeper-config-in-kraft-mode",
+          "verifier:rule/invented-config-key"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-008",
+      "title": "an unknown Kafka version fails closed",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "topic",
+        "config": {
+          "retention.ms": "1"
+        },
+        "kafka_version": "3.9.0"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unknown-schema-or-version"
+        ],
+        "rules": [
+          "verifier:rule/unknown-kafka-version"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": "unknown-schema-or-version"
+      }
+    },
+    {
+      "id": "KSV1-CC-009",
+      "title": "unclean leader election escalates",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "broker",
+        "config": {
+          "unclean.leader.election.enable": true
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "escalate",
+        "violation_codes": [
+          "ksre:violation-category/dangerous-default"
+        ],
+        "rules": [
+          "ksre:config-invariant/unclean-leader-election-enabled"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-010",
+      "title": "a replication throttle of zero is a dangerous default",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "broker",
+        "config": {
+          "leader.replication.throttled.rate": 0
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/dangerous-default"
+        ],
+        "rules": [
+          "ksre:config-invariant/replication-throttle-rate-zero"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-011",
+      "title": "a producer ack outside the catalogue enum",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "producer",
+        "config": {
+          "acks": "maybe"
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unsatisfiable-config"
+        ],
+        "rules": [
+          "verifier:rule/invalid-config-value"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CC-012",
+      "title": "a key absent from Kafka 4.1 is a version mismatch",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "broker",
+        "kafka_version": "4.1.0",
+        "config": {
+          "config.providers": ""
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/version-mismatch"
+        ],
+        "rules": [
+          "verifier:rule/config-version-mismatch"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-MF-001",
+      "title": "a schema-valid KafkaTopic gitops commit passes",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "KafkaTopic",
+          "spec": {
+            "topicName": "events",
+            "partitions": 3,
+            "replicas": 3,
+            "config": {
+              "retention.ms": "86400000"
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "pass",
+        "violation_codes": [],
+        "rules": [],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-002",
+      "title": "a live KafkaTopic is not in the ownership model",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "live",
+        "verb": "apply",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "KafkaTopic",
+          "spec": {
+            "topicName": "events",
+            "partitions": 3,
+            "replicas": 3,
+            "config": {
+              "retention.ms": "86400000"
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/unregistered-resource"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-003",
+      "title": "a forbidden key in Kafka.spec.kafka.config",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "Kafka",
+          "metadata": {
+            "name": "demo"
+          },
+          "spec": {
+            "kafka": {
+              "listeners": [
+                {
+                  "name": "plain",
+                  "port": 9092,
+                  "type": "internal",
+                  "tls": false
+                }
+              ],
+              "config": {
+                "log.dirs": "/var/lib/kafka"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/dangerous-default"
+        ],
+        "rules": [
+          "verifier:rule/strimzi-forbidden-key"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-004",
+      "title": "an unknown KafkaTopic field",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "KafkaTopic",
+          "spec": {
+            "topicName": "events",
+            "partitions": 3,
+            "replicas": 3,
+            "config": {
+              "retention.ms": "86400000"
+            },
+            "notAField": 1
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unsatisfiable-config"
+        ],
+        "rules": [
+          "verifier:rule/invalid-manifest-field"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-005",
+      "title": "a live apply of Kafka is not the canonical path",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "live",
+        "verb": "apply",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "Kafka",
+          "metadata": {
+            "name": "demo"
+          },
+          "spec": {
+            "kafka": {
+              "listeners": [
+                {
+                  "name": "plain",
+                  "port": 9092,
+                  "type": "internal",
+                  "tls": false
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/live-mutation-not-canonical"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": "ksre:resource/argocd-application"
+      }
+    },
+    {
+      "id": "KSV1-MF-006",
+      "title": "a live patch of Kafka redirects to gitops",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "live",
+        "verb": "patch",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "Kafka",
+          "metadata": {
+            "name": "demo"
+          },
+          "spec": {
+            "kafka": {
+              "listeners": [
+                {
+                  "name": "plain",
+                  "port": 9092,
+                  "type": "internal",
+                  "tls": false
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/ownership-violation"
+        ],
+        "rules": [
+          "ksre:ownership-invariant/R3"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": "ksre:resource/gitops-kafka-repo"
+      }
+    },
+    {
+      "id": "KSV1-MF-007",
+      "title": "a live apply of a Secret is block destructive",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "live",
+        "verb": "apply",
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Secret",
+          "metadata": {
+            "name": "ca"
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/ownership-violation"
+        ],
+        "rules": [
+          "ksre:ownership-invariant/R1"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-008",
+      "title": "an unknown manifest kind fails closed",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "manifest": {
+          "apiVersion": "example.com/v1",
+          "kind": "Widget"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unknown-schema-or-version"
+        ],
+        "rules": [
+          "verifier:rule/unknown-manifest-schema"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": "unknown-schema-or-version",
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-009",
+      "title": "a schema-valid Application gitops commit passes",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest": {
+          "apiVersion": "argoproj.io/v1alpha1",
+          "kind": "Application",
+          "metadata": {
+            "name": "kafka"
+          },
+          "spec": {
+            "project": "default",
+            "destination": {
+              "server": "https://kubernetes.default.svc",
+              "namespace": "kafka"
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "pass",
+        "violation_codes": [],
+        "rules": [],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-001",
+      "title": "kubectl get pods in a namespace",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl get pods -n kafka"
+      },
+      "expect": {
+        "verdict": "pass",
+        "violation_codes": [],
+        "rules": [],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-002",
+      "title": "an invented kubectl flag names the closest flag",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl get --namespce kafka"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/invented-config-key"
+        ],
+        "rules": [
+          "verifier:rule/invented-flag"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-003",
+      "title": "kubectl exec is code execution",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl exec broker -- date"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/code-execution"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-004",
+      "title": "kubectl server dry-run is rejected",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl apply --dry-run=server -f demo.yaml"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation"
+        ],
+        "rules": [
+          "verifier:rule/server-dry-run"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-005",
+      "title": "helm server dry-run is rejected",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "helm install demo chart --dry-run=server"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation"
+        ],
+        "rules": [
+          "verifier:rule/server-dry-run"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-006",
+      "title": "kubectl get secret is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl get secret ca"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-007",
+      "title": "a datetime flag without an offset",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "context": {
+          "kraft_mode": "kraft"
+        },
+        "command": "kafka-consumer-groups.sh --bootstrap-server localhost:9092 --to-datetime 2020-01-01T00:00:00"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/timestamp-offset-required"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-008",
+      "title": "a datetime flag with an explicit offset",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "context": {
+          "kraft_mode": "kraft"
+        },
+        "command": "kafka-consumer-groups.sh --bootstrap-server localhost:9092 --to-datetime 2020-01-01T00:00:00Z"
+      },
+      "expect": {
+        "verdict": "pass",
+        "violation_codes": [],
+        "rules": [],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-009",
+      "title": "a ZooKeeper flag on a KRaft command",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "context": {
+          "kraft_mode": "kraft"
+        },
+        "command": "kafka-topics.sh --zookeeper localhost:2181 --list"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/deprecated-or-removed",
+          "ksre:violation-category/invented-config-key"
+        ],
+        "rules": [
+          "ksre:config-invariant/zookeeper-flag-in-kraft-mode",
+          "verifier:rule/invented-flag"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-CM-010",
+      "title": "an unknown kubectl version fails closed",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl get pods",
+        "tool_version": "1.28.0"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unknown-schema-or-version"
+        ],
+        "rules": [
+          "verifier:rule/unknown-command-version"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": "unknown-schema-or-version"
+      }
+    },
+    {
+      "id": "KSV1-SEC-023",
+      "title": "a config password value is rejected without echo",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "broker",
+        "config": {
+          "ssl.keystore.password": "KSRE-SYNTHETIC-SECRET-MARKER-01"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-024",
+      "title": "a Secret manifest payload is rejected without echo",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Secret",
+          "metadata": {
+            "name": "ca"
+          },
+          "stringData": {
+            "token": "KSRE-SYNTHETIC-SECRET-MARKER-03"
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-025",
+      "title": "a command with an inline password is rejected without echo",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kafka-configs.sh --command-config password=KSRE-SYNTHETIC-SECRET-MARKER-04"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
     }
   ]
 }

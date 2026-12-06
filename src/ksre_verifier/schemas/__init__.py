@@ -20,7 +20,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from ksre import schemas as ksre_schemas
 
-TOOL_NAMES = ("check_action", "plan_diagnostics")
+TOOL_NAMES = ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command")
 SCHEMA_FILES = tuple(f"{tool}.{kind}.json" for tool in TOOL_NAMES for kind in ("input", "output"))
 
 

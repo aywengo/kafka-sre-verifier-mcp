@@ -14,12 +14,17 @@ from ksre import verdicts
 
 from . import results
 from .pin import envelope_block, load_pin
+from .pinned_data import catalogue_pin
 from .schemas import output_validator
 
 API_VERSION = "1"
 TOOL_CHECK_ACTION = "check_action"
 TOOL_PLAN_DIAGNOSTICS = "plan_diagnostics"
-TOOLS = (TOOL_CHECK_ACTION, TOOL_PLAN_DIAGNOSTICS)
+TOOL_CHECK_CONFIG = "check_config"
+TOOL_CHECK_MANIFEST = "check_manifest"
+TOOL_CHECK_COMMAND = "check_command"
+PHASE1_TOOLS = (TOOL_CHECK_CONFIG, TOOL_CHECK_MANIFEST, TOOL_CHECK_COMMAND)
+TOOLS = (TOOL_CHECK_ACTION, TOOL_PLAN_DIAGNOSTICS, *PHASE1_TOOLS)
 TOOL_UNKNOWN = "unknown"
 
 VERDICTS = ("pass", "repair", "block", "escalate")
@@ -41,6 +46,11 @@ _CHECK_ACTION_DETAILS: dict[str, Any] = {
 _PLAN_DETAILS: dict[str, Any] = {"plan": None, "known_symptoms": []}
 
 
+def _phase1_details() -> dict[str, Any]:
+    pin = catalogue_pin()
+    return {"pinned_version": pin["kafka"], "catalogue_commit": pin["git_commit"], "findings": []}
+
+
 def canonical_json(obj: Any) -> str:
     """Sorted keys, compact separators, ``ensure_ascii=False``."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -52,7 +62,12 @@ def build(tool: str, result: dict[str, Any], **details: Any) -> dict[str, Any]:
         body: dict[str, Any] = {}
     else:
         # Fresh containers on every call: no list or dict is shared between envelopes or with module state.
-        body = copy.deepcopy(_PLAN_DETAILS if tool == TOOL_PLAN_DIAGNOSTICS else _CHECK_ACTION_DETAILS)
+        if tool == TOOL_PLAN_DIAGNOSTICS:
+            body = copy.deepcopy(_PLAN_DETAILS)
+        elif tool in PHASE1_TOOLS:
+            body = _phase1_details()
+        else:
+            body = copy.deepcopy(_CHECK_ACTION_DETAILS)
         body.update(copy.deepcopy(details))
     return {
         "api_version": API_VERSION,
@@ -123,7 +138,9 @@ def internal_error_envelope(tool: str, gate: str, code: str = "evaluation-error"
 
 
 def output_schema_tool(tool: str) -> str:
-    return TOOL_PLAN_DIAGNOSTICS if tool == TOOL_PLAN_DIAGNOSTICS else TOOL_CHECK_ACTION
+    if tool == TOOL_PLAN_DIAGNOSTICS or tool in PHASE1_TOOLS:
+        return tool
+    return TOOL_CHECK_ACTION
 
 
 def validate_envelope(env: Any) -> bool:
@@ -151,7 +168,9 @@ def validate_envelope(env: Any) -> bool:
             return False
         if result["contract_version"] != verdicts.contract_version():
             return False
-        if result["verdict"] in ("pass", "escalate") and (result["claim_status"] == "unverified" or result["violations"]):
+        if result["verdict"] == "pass" and (result["claim_status"] == "unverified" or result["violations"]):
+            return False
+        if result["verdict"] == "escalate" and result["claim_status"] == "unverified":
             return False
         return env["grants_write_authority"] is False and result["verdict"] in VERDICTS
     except Exception:

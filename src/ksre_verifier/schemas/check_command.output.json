@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "check_command output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "tool",
+    "result",
+    "details",
+    "ontology",
+    "grants_write_authority"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "tool": {
+      "const": "check_command"
+    },
+    "result": {
+      "$ref": "#/$defs/verdict_payload"
+    },
+    "details": {
+      "$ref": "#/$defs/details"
+    },
+    "ontology": {
+      "$ref": "#/$defs/ontology"
+    },
+    "grants_write_authority": {
+      "const": false
+    }
+  },
+  "$defs": {
+    "ontology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "repository",
+        "version",
+        "git_commit",
+        "release_tag",
+        "bundle_digest",
+        "pin_status"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?!\\n)"
+        },
+        "git_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$(?!\\n)"
+        },
+        "release_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bundle_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
+        },
+        "pin_status": {
+          "enum": [
+            "release",
+            "unreleased-commit"
+          ]
+        }
+      }
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pinned_version",
+        "catalogue_commit",
+        "findings"
+      ],
+      "properties": {
+        "pinned_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$(?!\\n)"
+        },
+        "catalogue_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$(?!\\n)"
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "subject",
+              "name",
+              "code",
+              "rule",
+              "pinned_version",
+              "alternative",
+              "redirect_target",
+              "explanation"
+            ],
+            "properties": {
+              "subject": {
+                "type": "string",
+                "pattern": "^/(?:[A-Za-z0-9_-]+|\\*)(?:/(?:[A-Za-z0-9_-]+|\\*))*$(?!\\n)"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(?:--?[A-Za-z0-9][A-Za-z0-9-]{0,64}|[A-Za-z][A-Za-z0-9._-]{0,200})$(?!\\n)"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*:violation-category/[a-z0-9]+(-[a-z0-9]+)*$(?!\\n)"
+              },
+              "rule": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9][A-Za-z0-9-]*)+$(?!\\n)"
+              },
+              "pinned_version": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$(?!\\n)"
+              },
+              "alternative": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(?:--?[A-Za-z0-9][A-Za-z0-9-]{0,64}|[A-Za-z0-9][A-Za-z0-9 ._,:+-]{0,180})$(?!\\n)"
+              },
+              "redirect_target": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9][A-Za-z0-9-]*)+$(?!\\n)"
+              },
+              "explanation": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

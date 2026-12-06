@@ -15,7 +15,10 @@ from . import decode, forbidden, results, secret_scan
 from . import envelope as env
 from .actions_check import ISR_COLLECTOR, declared_target_kinds, verb_set
 from .context import Context, EvaluationError
+from .command_check import check_command
+from .config_check import check_config
 from .diagnostics import plan_diagnostics
+from .manifest_check import check_manifest
 from .envelope import canonical_json, transport_failure_envelope, validate_envelope
 from .freshness import parse_timestamp
 from .ontology import Ontology, get_ontology
@@ -212,6 +215,12 @@ class Verifier:
         ctx = self._context(tool, args, gate)
         if tool == env.TOOL_PLAN_DIAGNOSTICS:
             return plan_diagnostics(ctx)
+        if tool == env.TOOL_CHECK_CONFIG:
+            return check_config(ctx)
+        if tool == env.TOOL_CHECK_MANIFEST:
+            return check_manifest(ctx)
+        if tool == env.TOOL_CHECK_COMMAND:
+            return check_command(ctx)
         return self._check_action(ctx)
 
     @staticmethod

@@ -16,7 +16,7 @@ Fine-tuned open-weight LLMs improve SRE reasoning, but weights alone cannot guar
 ## Core principles
 
 1. **Deterministic checks block; probabilistic models propose (and optionally flag).**
-2. **Read-only and stateless by design:** checks proposed actions and diagnostic plans against the pinned ontology and the evidence it is handed — never mutates clusters, never reads Kubernetes Secrets, holds no credentials. (Config, manifest and command validation are planned, not implemented; see [Out of scope](#out-of-scope).)
+2. **Read-only and stateless by design:** checks proposed actions, diagnostic plans, Kafka configuration, manifests and commands against the pinned ontology and the evidence it is handed — never mutates clusters, never reads Kubernetes Secrets, holds no credentials, and never runs a cluster command.
 3. **Dual exposure (agent tool + mandatory harness gate):** exposed over stdio MCP so the agent can self-check and repair, and over loopback HTTP so harness hooks enforce the exact same checks even if the model skips tool calls.
 4. **Local-first, cloud-ready (design goal):** runs on a single machine with no network access today; a versioned offline knowledge bundle, a local overlay for organization runbooks and a container deployment are planned, not implemented.
 
@@ -118,8 +118,11 @@ The request carries no evidence, so the service cannot attest ownership of the b
 |--------------------|-----------------------------|---------|
 | `check_action`     | `POST /v1/check-action`     | Check a proposed mutation: forbidden operations, control-loop ownership, action preconditions, using the evidence in the request. |
 | `plan_diagnostics` | `POST /v1/plan-diagnostics` | Ordered read-only collectors and premature actions to avoid for a known symptom. |
+| `check_config`     | `POST /v1/check-config`     | Check a broker, topic, producer, consumer or Kafka Connect configuration against the pinned catalogues and ontology config invariants. |
+| `check_manifest`   | `POST /v1/check-manifest`   | Check a Kubernetes, Strimzi or Argo CD manifest offline against pinned schemas, catalogues and the ownership model. |
+| `check_command`    | `POST /v1/check-command`    | Parse a kubectl, helm or Kafka admin command. The command is never executed. Server dry-run is rejected. |
 
-`GET /v1/tools` returns the same tool names, descriptions, `inputSchema` and `outputSchema` as MCP `tools/list`. Both tools return one JSON object (the "envelope") with the ontology verdict payload in `result`. `check_action` is for proposed mutations; do not route read-only collector calls to it. The full request and response contract is in [`docs/contract-v1.md`](docs/contract-v1.md).
+`GET /v1/tools` returns the same tool names, descriptions, `inputSchema` and `outputSchema` as MCP `tools/list`. Every tool returns one JSON object (the "envelope") with the ontology verdict payload in `result`. `check_action` is for proposed mutations; do not route read-only collector calls to it. The full request and response contract is in [`docs/contract-v1.md`](docs/contract-v1.md).
 
 ## Verdicts
 
@@ -130,7 +133,7 @@ The request carries no evidence, so the service cannot attest ownership of the b
 | `pass` | The deterministic checks hold for the supplied evidence. | Yes |
 | `repair` | A check could not be established on a proposal, or an ownership violation has a redirect (`deny_and_redirect_to_gitops`): fix and re-check. | No |
 | `block` | Forbidden, credential-bearing, ownership-violating (`block_destructive`), failing a precondition, or a precondition that cannot be established while about to execute. | No; do not retry unchanged |
-| `escalate` | Defined by the ontology; this service never emits it (see [Known gaps](#known-gaps)). | n/a |
+| `escalate` | A pinned config rule whose own verdict is `escalate` (minimum ISR equal to the replication factor, unclean leader election), with claim `cited`. `check_action` and `plan_diagnostics` never emit it (see [Known gaps](#known-gaps)). | No |
 
 Every response has `grants_write_authority: false`: a verdict is advice for the harness gate, never authority to write.
 
@@ -162,7 +165,7 @@ The service verifies against `kafka-sre-ontology`, pinned to a full commit SHA i
 
 ## Shared fixture suite
 
-[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 163 executable cases with stable ids (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
+[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 197 executable cases with stable ids (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`, `KSV1-CC-*`, `KSV1-MF-*`, `KSV1-CM-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
 
 ## Development
 
@@ -178,7 +181,7 @@ Full list, with the open questions for the ontology owner, in [`docs/contract-v1
 
 - The secret scan is a heuristic, not a guarantee: a secret under an unrecognised key (an arbitrary key name), in an unrecognised shape (a short bearer value) or under a look-alike Unicode key is not detected. Callers must never place secret values in requests, and harnesses must redact before calling.
 - The shell-fragment check does not scan the string values of evidence observation text (telemetry, `ownership_observation` other than `parent_reference`, free text): that is observation, not a command argument, and harnesses must never build a command from it.
-- `check_action` never emits `escalate`: the 0.3.0 vocabulary has no violation category for "checks hold, human approval required" and a non-pass verdict must name a known code, so the approval-required path fails closed as a missing precondition; harnesses read `details.requires_human_approval`.
+- `check_action` and `plan_diagnostics` never emit `escalate`: the 0.3.0 vocabulary has no violation category for "checks hold, human approval required" and a non-pass verdict must name a known code, so the approval-required path fails closed as a missing precondition; harnesses read `details.requires_human_approval`. `check_config` does emit `escalate` when a pinned config rule's own verdict is `escalate` and the claim is `cited`.
 - A precondition that was observed to fail is reported with the category `missing-precondition` and claim status `unverified`, because the 0.3.0 vocabulary has no category for an evaluated, failed precondition and its payload check requires `unverified` for that category.
 - The verifier mints the ontology ownership clearance itself, after a consistent, fresh resolution with no violated invariant.
 - Evidence is caller supplied and not authenticated: the ontology facts at the pinned commit carry no binding between a broker pod and its Kafka cluster, so the verifier cannot detect ISR evidence taken from another Kafka cluster in the same namespace when the caller also names that cluster in the target.
@@ -189,7 +192,7 @@ Full list, with the open questions for the ontology owner, in [`docs/contract-v1
 
 ## Out of scope
 
-`check_config`, `check_manifest` and `check_command` tools; health and metrics endpoints; harness hooks; any write or cluster access.
+Health and metrics endpoints; harness hooks; any write or cluster access. `kubectl --dry-run=server` is not implemented.
 
 ## License
 

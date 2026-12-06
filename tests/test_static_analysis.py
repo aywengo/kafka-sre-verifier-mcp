@@ -9,10 +9,13 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "ksre_verifier"
 
 FORBIDDEN_MODULES = {
     "subprocess", "urllib", "http.client", "requests", "httpx",
-    "ksre.drift", "ksre.cli", "ksre.validate", "ksre.config_invariants", "ksre.parity",
+    "ksre.drift", "ksre.cli", "ksre.validate", "ksre.parity",
 }
 #: The only ontology modules product code may import (all read packaged files only).
-ALLOWED_KSRE_MODULES = {"ksre", "ksre.actions", "ksre.causal", "ksre.ownership", "ksre.verdicts", "ksre.bundle", "ksre.schemas"}
+ALLOWED_KSRE_MODULES = {
+    "ksre", "ksre.actions", "ksre.causal", "ksre.ownership", "ksre.verdicts", "ksre.bundle",
+    "ksre.schemas", "ksre.config_invariants",
+}
 FORBIDDEN_CALLS = {
     ("os", "system"), ("os", "popen"), ("os", "execv"), ("os", "spawnv"), ("os", "fork"),
     ("os", "remove"), ("os", "unlink"), ("os", "rmdir"), ("os", "rename"), ("os", "replace"),
@@ -123,7 +126,7 @@ def test_importing_the_whole_service_loads_no_forbidden_ontology_module():
         "import sys, ksre_verifier.core, ksre_verifier.http_loopback, ksre_verifier.mcp_stdio, ksre_verifier.cli\n"
         "from ksre_verifier.core import Verifier\n"
         "Verifier()\n"
-        "bad = [m for m in ('ksre.drift', 'ksre.cli', 'ksre.validate', 'ksre.config_invariants', 'ksre.parity') if m in sys.modules]\n"
+        "bad = [m for m in ('ksre.drift', 'ksre.cli', 'ksre.validate', 'ksre.parity') if m in sys.modules]\n"
         "print(bad)\n"
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180)
