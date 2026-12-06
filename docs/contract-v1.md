@@ -30,8 +30,11 @@ document says how the service uses them and never restates them as its own vocab
   `evaluate_risk` emits `escalate` only when the judge says `escalate`, when a review that was due
   could not be completed on a high-impact proposal, or when the `deterministic_result` it was given is
   itself an `escalate` that it returns unchanged (section 13.8). Its monotonicity guarantee is exactly
-  this (13.7): for a valid `deterministic_result` the verdict is never lowered, and it is returned
-  unchanged when it is not `pass`; for any request the verdict is never below `block` when the
+  this (13.7): for a valid `deterministic_result` the verdict is never lowered; a `deterministic_result`
+  that is not `pass` is returned unchanged only when the call reaches the handler with the judge enabled
+  and the result is valid, and in every other case (an earlier stage answers, the judge is disabled so
+  the join is returned, the result is invalid) the answer is a different result whose verdict is never
+  lower; for any request the verdict is never below `block` when the
   `verdict` or `deterministic_verdict` of its `deterministic_result` is exactly the string `block`
   (the block floor, which also holds for every fail-closed answer).
   `unverified` is never a verdict; it exists only as a value of `result.claim_status`. The word
@@ -60,7 +63,8 @@ document says how the service uses them and never restates them as its own vocab
   `evaluate_risk` on a proposal gate: when the judge fails on a valid, declared read-only-advice
   proposal, the deterministic `pass` is kept and annotated `unverified-judge` (13.8). A fail-closed
   answer of `evaluate_risk` is `block` on `tool-execution` and `repair` on `proposal`, `escalate` when the
-  judge failed on a high-impact proposal, and `block` whenever the input's own verdict word is `block`.
+  judge failed on a high-impact proposal, and `block` whenever the `verdict` or the `deterministic_verdict` of
+  the input's `deterministic_result` is exactly `block` (the block floor reads both members).
 - P6. Both transports call one function, `Verifier.evaluate(tool_name, arguments) -> dict`, which
   owns every rule in sections 4-7 and 12 including the deadline. Transports contain no verdict logic (the
   HTTP transport only maps a finished result to a status code, section 8).
@@ -782,7 +786,7 @@ The first matching stage decides; later stages do not run.
 | lookup tool success | `operation_verdict` (nothing violated), gate context `proposal` | n/a / pass | none | none | cited | false | none |
 | `evaluate_risk`, judge not enabled (13.8) | `combine_results` of a valid input and the MP result; otherwise the MP result alone | strictest of the input's verdict and block (te) / repair (pr) | MP, joined with the categories of the input | `judge-not-enabled`, joined with the input's rules | unverified | false, or true on a proposal when the input was quarantined | none, or the input's own |
 | `evaluate_risk`, the input is not valid for the gate (13.8) | `fail_closed(mode)` | block / repair | the category of the mode | `deterministic-result-invalid` | unverified | false / true on `malformed-reply` | `malformed-reply` or `unknown-schema-or-version` |
-| `evaluate_risk`, input not a `pass`, or judge answered `pass` | the input, unchanged | the input's | the input's | the input's | the input's | the input's | the input's |
+| `evaluate_risk`, judge enabled and input valid, and the input not a `pass` or the judge answered `pass` | the input, unchanged | the input's | the input's | the input's | the input's | the input's | the input's |
 | `evaluate_risk`, judge answered `warn`, or could not be completed on a read-only-advice proposal | the input plus `judge` (`annotate`) | the input's verdict (`pass`) | none | none | the input's | the input's | none |
 | `evaluate_risk`, judge answered `escalate`, or could not be completed on a high-impact proposal | the input plus `judge` (`escalate`) | escalate / escalate | none | none | the input's | the input's | none |
 | pass (`ready_for_execution`) | `operation_verdict` (nothing violated) | pass / pass | none | none | observed | false | none |
@@ -2048,22 +2052,25 @@ The judge verdict maps to the action as follows: `pass` to no `judge` member, `w
 `escalate` to `escalate`. The result is the `deterministic_result` unchanged plus the `judge` member
 `{"action": ..., "note": ...}` and, for `escalate`, the verdict `escalate`. `deterministic_verdict`,
 `violations`, `claim_status`, `quarantined`, `claims` and every other member keep the value of the input.
-Whatever the judge replies, a `block`, `repair` or `escalate` that was given is returned unchanged and the
-judge is not asked; and the verdict of the answer is never below the verdict of a valid input, in every
+Whatever the judge replies, a `block`, `repair` or `escalate` that was given to an enabled judge as a valid
+input is returned unchanged and the judge is not asked; and the verdict of the answer is never below the verdict of a valid input, in every
 step of 13.4. The join of 13.8 "Judge not enabled" can raise the verdict of a valid input to `repair` or
 `block`; it never lowers it.
 
 The guarantee, exactly as the code provides it:
 
 - For a valid input (13.8 "Invalid input") the verdict is never lowered. An input that is not `pass`
-  is returned unchanged; the join of 13.8 "Judge not enabled" can only raise it.
+  is returned unchanged only when the call reaches the handler with the judge enabled; in every other case
+  (an earlier stage answers, the judge is disabled so the join of 13.8 "Judge not enabled" is returned,
+  the result is invalid) the answer is a different result whose verdict is never lower.
 - For any request, valid or not, the verdict is never below `block` when the `verdict` or the
   `deterministic_verdict` of `deterministic_result` is exactly the string `block` (the block floor of
   13.8). This includes a result that is not valid, one whose `verdict` and `deterministic_verdict`
   disagree, an evaluation timeout and an evaluation error.
 - An input that is not valid and does not say `block` gets the fail-closed answer of its gate, which is
-  `block` on `tool-execution` and `repair` on `proposal`. The guarantee is not "never below the input"
-  for such an input: its verdict word is not trusted.
+  `block` on `tool-execution` and `repair` on `proposal`. Nothing in the code compares that answer with
+  the verdict word of the untrusted input; the guarantee for it is only the block floor above and the fact
+  that every fail-closed answer is at least `repair`.
 
 ### 13.8 Policy
 
@@ -2093,7 +2100,7 @@ Other rows, in the order of 13.4:
 |---|---|---|---|
 | judge not enabled | see below | absent | `not-enabled` |
 | input not valid for the gate | see below | absent | `deterministic-result-invalid` |
-| input verdict is `repair`, `block` or `escalate` | the input, unchanged | absent | `not-reviewed` |
+| judge enabled, input valid, and its verdict is `repair`, `block` or `escalate` | the input, unchanged | absent | `not-reviewed` |
 
 **Judge not enabled.** The tool answers the missing precondition with rule
 `verifier:rule/judge-not-enabled` (category `missing-precondition`, no subject, claim status

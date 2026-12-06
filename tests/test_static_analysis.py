@@ -51,7 +51,14 @@ FORBIDDEN_ATTRIBUTES = {
     # asyncio is importable everywhere, so its connection and datagram openers are banned by name as well
     "open_connection", "open_unix_connection", "sock_connect", "create_unix_connection", "create_datagram_endpoint", "create_unix_server",
 }
-# ``asyncio`` is deliberately not listed: ``mcp_stdio.py`` runs the stdio MCP server on it.
+#: ``asyncio`` and ``anyio`` (and their submodules) are banned in every product file except this one, which runs the stdio MCP server on them.
+ASYNC_MODULES = {"asyncio", "anyio"}
+ASYNC_FILE = "mcp_stdio.py"
+#: In ``ASYNC_FILE`` any reference to one of these names (attribute, import, plain name, string) is an offender.
+OPENER_NAMES = {
+    "open_connection", "open_unix_connection", "create_connection", "create_unix_connection", "create_datagram_endpoint",
+    "sock_connect", "connect_tcp", "connect_unix", "create_udp_socket", "create_connected_udp_socket", "connect_ex", "connect",
+}
 FORBIDDEN_MODULES_EVERYWHERE = {
     "shutil", "tempfile", "ftplib", "smtplib", "telnetlib", "multiprocessing", "ssl", "poplib", "imaplib", "nntplib", "xmlrpc",
 }
@@ -71,12 +78,29 @@ def imported_names(tree: ast.AST) -> set[str]:
 
 def is_forbidden(name: str, filename: str = "") -> bool:
     banned = FORBIDDEN_MODULES | FORBIDDEN_MODULES_EVERYWHERE
+    if filename != ASYNC_FILE:
+        banned = banned | ASYNC_MODULES
     if filename not in (LISTEN_ONLY_FILE, OUTBOUND_CLIENT_FILE):
         banned = banned | LISTEN_ONLY_MODULES
     elif filename == OUTBOUND_CLIENT_FILE:
         # The client may use only its own allowlist; the listening modules stay banned for it.
         banned = banned | (LISTEN_ONLY_MODULES - OUTBOUND_CLIENT_MODULES)
     return any(name == bad or name.startswith(bad + ".") for bad in banned)
+
+
+def opener_references(tree: ast.AST) -> list[str]:
+    """Every reference to a connection-opening name, however it is spelled: ``x.name``, ``from m import name``, a plain name, a string."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in OPENER_NAMES:
+            found.append(f".{node.attr}")
+        elif isinstance(node, ast.Name) and node.id in OPENER_NAMES:
+            found.append(node.id)
+        elif isinstance(node, ast.alias) and node.name.split(".")[-1] in OPENER_NAMES:
+            found.append(node.name)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in OPENER_NAMES:
+            found.append(repr(node.value))
+    return found
 
 
 def forbidden_attributes(filename: str = "") -> set[str]:
@@ -412,13 +436,48 @@ def test_file_handle_constructors_and_getattr_on_os_are_offenders():
     assert write_offenders(ast.parse("getattr(result, 'status', None)\nlogging.StreamHandler()")) == []
 
 
-def test_network_and_tls_modules_are_banned_everywhere_and_asyncio_is_not():
+def test_network_and_tls_modules_are_banned_everywhere():
     for name in ("ssl", "ftplib", "smtplib", "poplib", "imaplib", "nntplib", "xmlrpc.client", "telnetlib"):
         assert is_forbidden(name, "core.py") and is_forbidden(name, LISTEN_ONLY_FILE), name
-    # ``mcp_stdio.py`` is built on asyncio, so it cannot be banned: stated here so the choice is visible.
-    imports = ast.parse((SRC / "mcp_stdio.py").read_text(encoding="utf-8"))
-    assert "asyncio" in imported_names(imports)
-    assert not is_forbidden("asyncio", "mcp_stdio.py")
+
+
+def test_asyncio_and_anyio_are_banned_in_every_file_but_the_stdio_transport():
+    # ``mcp_stdio.py`` is built on them and is the one named exception; everywhere else they, and their submodules, are offenders.
+    assert ASYNC_FILE == "mcp_stdio.py" and ASYNC_MODULES == {"asyncio", "anyio"}
+    for name in ("asyncio", "asyncio.streams", "anyio", "anyio.to_thread", "anyio.abc"):
+        for filename in ("core.py", "cli.py", LISTEN_ONLY_FILE, OUTBOUND_CLIENT_FILE, ""):
+            assert is_forbidden(name, filename), (name, filename)
+        assert not is_forbidden(name, ASYNC_FILE), name
+    assert not is_forbidden("asyncio_like", "core.py") and not is_forbidden("anyiox", "core.py")
+    importers = {p.name for p in SRC.rglob("*.py") if {n.split(".")[0] for n in imported_names(ast.parse(p.read_text(encoding="utf-8")))} & ASYNC_MODULES}
+    assert importers == {ASYNC_FILE}
+
+
+def test_the_outbound_client_does_not_import_asyncio_or_anyio():
+    names = imported_names(ast.parse((SRC / OUTBOUND_CLIENT_FILE).read_text(encoding="utf-8")))
+    assert {n.split(".")[0] for n in names} & ASYNC_MODULES == set()
+    assert is_forbidden("asyncio", OUTBOUND_CLIENT_FILE) and is_forbidden("anyio.connect_tcp", OUTBOUND_CLIENT_FILE)
+
+
+def test_the_stdio_transport_references_no_connection_opening_name():
+    assert opener_references(ast.parse((SRC / ASYNC_FILE).read_text(encoding="utf-8"))) == []
+
+
+def test_the_opener_reference_detector_detects_every_evasion_form():
+    for source, expected in (
+        ("from asyncio import open_connection\nopen_connection(h, p)", {"open_connection"}),
+        ("import asyncio\nf = asyncio.open_connection\nf(h, p)", {".open_connection"}),
+        ("import asyncio\ngetattr(asyncio, 'open_connection')", {"'open_connection'"}),
+        ("import anyio\nawait anyio.connect_tcp(h, p)", {".connect_tcp"}),
+        ("import anyio\nanyio.connect_unix(p)", {".connect_unix"}),
+        ("from anyio import create_udp_socket as u", {"create_udp_socket"}),
+        ("loop.sock_connect(s, a)", {".sock_connect"}),
+        ("s.connect_ex(a)", {".connect_ex"}),
+        ("s.connect(a)", {".connect"}),
+        ("await loop.create_datagram_endpoint(f)", {".create_datagram_endpoint"}),
+    ):
+        assert expected <= set(opener_references(ast.parse(source))), source
+    assert opener_references(ast.parse("import asyncio\nasyncio.get_running_loop()\nx = 'connected'")) == []
 
 
 def _calls(tree: ast.AST) -> set[str]:
@@ -443,7 +502,7 @@ def test_the_outbound_client_allowlist_is_narrow_and_filename_aware():
     assert is_forbidden("http.client", OUTBOUND_CLIENT_FILE) and is_forbidden("http.client", LISTEN_ONLY_FILE)
     assert is_forbidden("http.client", "core.py")
     assert OUTBOUND_CLIENT_MODULES == {"socket"}
-    for name in ("urllib", "urllib.request", "requests", "httpx", "ssl", "subprocess", "http.client", *FORBIDDEN_MODULES_EVERYWHERE):
+    for name in ("urllib", "urllib.request", "requests", "httpx", "ssl", "subprocess", "http.client", "asyncio", "anyio", *FORBIDDEN_MODULES_EVERYWHERE):
         assert is_forbidden(name, OUTBOUND_CLIENT_FILE), name
     # attribute calls: exempt only in the client, and only the allowlisted ones
     assert OUTBOUND_CLIENT_ATTRIBUTES == {"connect"}

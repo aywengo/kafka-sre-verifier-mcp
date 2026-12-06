@@ -298,7 +298,7 @@ def test_a_judge_that_is_too_slow_times_out_by_the_judge_deadline_not_the_evalua
     args = request(det, gate, kind)
     started = time.monotonic()
     envelope = run(live_fast.verifier, args)
-    assert time.monotonic() - started < 10  # only tells the judge deadline from a hang; no lower bound
+    assert time.monotonic() - started < 250 / 1000 + 5.0  # the judge budget plus slack; no lower bound
     assert "failure_mode" not in envelope["result"]  # not the generic evaluation-timeout
     assert_fail_safe(envelope, gate, kind, "timeout", det)
     live_fast.check_wire(args, 1)
@@ -853,7 +853,7 @@ def test_evaluate_risk_with_a_judge_gets_the_judge_budget_on_top_of_the_deadline
     verifier = Verifier(deadline_seconds=0.3, judge=slow)
     started = time.monotonic()
     envelope = run(verifier, request(det_result("pass", "tool-execution")))
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 0.3 + 3000 / 1000 + 5.0  # the outer budget is the deadline plus the judge budget
     assert_fail_safe(envelope, "tool-execution", "mutation", "timeout", det_result("pass", "tool-execution"))  # not evaluation-timeout
     # Another tool keeps the plain deadline even though a judge (with a long budget) is configured.
     release = threading.Event()
@@ -865,7 +865,7 @@ def test_evaluate_risk_with_a_judge_gets_the_judge_budget_on_top_of_the_deadline
     started = time.monotonic()
     try:
         timed_out = other.evaluate("check_action", base_args(datetime.now(timezone.utc)))
-        assert time.monotonic() - started < 10
+        assert time.monotonic() - started < 0.3 + 5.0
     finally:
         release.set()
     assert rules(timed_out) == ["verifier:rule/evaluation-timeout"]
@@ -892,7 +892,7 @@ def test_a_real_hanging_judge_is_decided_by_the_policy_with_the_default_deadline
     det = det_result("pass", "proposal")
     started = time.monotonic()
     envelope = run(verifier, request(det, "proposal", "mutation"))
-    assert time.monotonic() - started < 20
+    assert time.monotonic() - started < 2000 / 1000 + 5.0
     assert_fail_safe(envelope, "proposal", "mutation", "timeout", det)
     assert "failure_mode" not in envelope["result"] and rules(envelope) == []
 

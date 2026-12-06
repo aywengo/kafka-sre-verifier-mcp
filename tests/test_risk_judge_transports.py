@@ -51,7 +51,7 @@ def redirect_target():
 
 @pytest.fixture(scope="module")
 def pair(fake, tmp_path_factory):
-    started = Pair(tmp_path_factory.mktemp("risk-judged"), "judged", judge_flags(fake.url, MODEL, 300))
+    started = Pair(tmp_path_factory.mktemp("risk-judged"), "judged", judge_flags(fake.url, MODEL, 2000))
     yield started
     started.stop()
 
@@ -66,7 +66,7 @@ def default_pair(tmp_path_factory):
 @pytest.fixture(scope="module")
 def dead_pair(tmp_path_factory):
     url = f"http://127.0.0.1:{closed_port()}/v1"
-    started = Pair(tmp_path_factory.mktemp("risk-dead"), "dead", judge_flags(url, MODEL, 300))
+    started = Pair(tmp_path_factory.mktemp("risk-dead"), "dead", judge_flags(url, MODEL, 2000))
     yield started
     started.stop()
 
@@ -171,7 +171,7 @@ def test_a_hanging_judge_is_the_fail_safe_split(pair, fake, gate, kind):
     fake.hang()
     started = time.monotonic()
     result, envelope, sent = judged(pair, fake, request(det_result("pass", gate), gate, kind))
-    assert sent == 2 and time.monotonic() - started < 30
+    assert sent == 2 and time.monotonic() - started < 2 * 2000 / 1000 + 5.0  # two transports, one judge budget each
     expect_failed(result, envelope, gate, kind, "timeout")
 
 
@@ -232,7 +232,7 @@ def test_the_fake_judge_scripted_to_hang_is_not_even_asked_for_a_deterministic_b
     fake.hang()
     started = time.monotonic()
     result, _, sent = judged(pair, fake, request(produced, TE))
-    assert sent == 0 and result == produced and time.monotonic() - started < 30  # not a 30 s hang
+    assert sent == 0 and result == produced and time.monotonic() - started < 2000 / 1000 + 5.0  # not a 30 s hang
 
 
 # --------------------------------------------------------------------- A8: secrets and shell before egress
@@ -470,7 +470,7 @@ def test_a_hanging_judge_is_the_fail_safe_result_within_the_deadline_not_an_eval
     started = time.monotonic()
     status, _, raw = server.post_json(ROUTE, args)
     elapsed = time.monotonic() - started
-    assert status == 200 and elapsed < 10  # decided by the judge budget, not by anything near a hang
+    assert status == 200 and elapsed < 2000 / 1000 + 5.0  # decided by the judge budget, not by anything near a hang
     envelope = json.loads(raw)
     expect_failed(sane(envelope), envelope, TE, "mutation", "timeout")
     assert "evaluation-timeout" not in raw.decode("utf-8")
