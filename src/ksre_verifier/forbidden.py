@@ -139,7 +139,7 @@ def _scan_evidence(node: Any, path: tuple[Any, ...]) -> tuple[Any, ...] | None:
     return None
 
 
-def shell_fragment_path(arguments: Any, yaml_exempt: bool = False, evidence_declared: bool = False) -> tuple[Any, ...] | None:
+def shell_fragment_path(arguments: Any, yaml_exempt: bool = False, full_evidence: bool = False) -> tuple[Any, ...] | None:
     """Raw path of the first object key or in-scope string value that carries a shell fragment, else ``None``.
 
     Scope (contract 4.2): every object key anywhere; string values everywhere except the observation
@@ -152,9 +152,9 @@ def shell_fragment_path(arguments: Any, yaml_exempt: bool = False, evidence_decl
     A top-level string ``manifest_yaml`` is exempt from the raw check only when ``yaml_exempt`` is true,
     which the caller sets for ``check_manifest`` alone. Without it the value is scanned like any string.
 
-    The observation scope above applies to a top-level ``evidence`` value only when ``evidence_declared`` is
-    true, which the caller sets for a tool whose input schema declares ``evidence`` (``check_action``). Without
-    it ``evidence`` is an unexpected member and is scanned in full like any other value.
+    The observation scope above applies to a top-level ``evidence`` value of every tool, except when
+    ``full_evidence`` is true, which the caller sets for the two lookup tools (they take no evidence): there
+    ``evidence`` is an unexpected member and is scanned in full like any other value.
     """
     if not isinstance(arguments, dict):
         return _scan_all(arguments, ())
@@ -170,7 +170,7 @@ def shell_fragment_path(arguments: Any, yaml_exempt: bool = False, evidence_decl
             parsed = parse_manifest_yaml(child)
             found = None if parsed is None else document_shell_fragment(parsed, (key,))
         else:
-            found = _scan_evidence(child, (key,)) if evidence_declared and key == "evidence" else _scan_all(child, (key,))
+            found = _scan_evidence(child, (key,)) if key == "evidence" and not full_evidence else _scan_all(child, (key,))
         if found is not None:
             return found
     return None

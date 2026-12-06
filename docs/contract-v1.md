@@ -537,14 +537,12 @@ For `check_manifest` with a string `manifest_yaml`, the text is parsed first. A 
 is scanned as an object (the rest of the request as usual), so the key rules apply inside it and the
 string rules see one scalar at a time; the raw text is not string-scanned. A document that does not
 parse (a multi-document stream, a duplicate key, an anchor, a syntax error) is scanned as raw text
-instead: by the string rules above except `embedded-secret-manifest` (an unparseable document is not a
-manifest, so a stream that only names a Secret kind next to the word `metadata` is not a credential),
-and by the assignment and value-shape rules of 12.5 (rules 3 and 4: a sensitive name with a value,
-a key header, a cloud or repository token prefix, a long mixed-case run) but not by their string-rule
-pass. On this raw text the name rules use the request's own sensitive-key rule (above), not the wider
-overlay-sensitive name of 12.5, so the raw scan never blocks a name that the scan of the parsed
-document would not flag (`secretName`, `bypass`); `token`, `keyPassword` and `tokenEndpointUri` are
-hits. A hit is the result above, and a clean one is `malformed-payload` at `/manifest_yaml`.
+instead, by the string rules above except `embedded-secret-manifest` and by nothing else: a PEM
+private key header, URL userinfo, a Bearer or Basic value, an inline password assignment and a
+JWT-shaped token block. An unparseable document is not a manifest, so a stream or a duplicate-key
+document that only names a Secret kind next to the word `metadata` is not a credential, and a name
+with a value (`token: x`), a flag, an env pair or a long mixed-case run in it is not a credential
+either: the document is rejected as `malformed-payload`. A hit is the result above, and a clean one is `malformed-payload` at `/manifest_yaml`.
 
 The secret scan is a heuristic, not a guarantee. A secret under an unrecognised key (any key name
 not listed above), in an unrecognised shape (for example a bearer value shorter than 16 characters),
@@ -583,13 +581,14 @@ for `check_action` when the raw object has a string `action.verb` (compared lowe
   - in every evidence fact: `id`, everything under `target` and `evidence_ref`, and everything
     under `ownership_observation.parent_reference`;
   - every string value under any other top-level key, except inside the evidence facts described
-    next. The evidence facts are a narrow scope for the one tool whose input schema declares
-    `evidence`, which is `check_action`. For every other tool `evidence` is an unexpected member like
-    any other: its keys and all of its string values are scanned in full, and a request that carries
-    it is answered `shell-fragment` when a value or key holds a fragment, before the schema would
-    reject it.
+    next.
 
-  For `check_action`, not applied to string values elsewhere in an evidence fact: telemetry fields, the other members of
+  The evidence scope applies to a top-level `evidence` of every tool except the two lookup tools.
+  They take no evidence, so for `lookup_fact_frames` and `lookup_kb` an `evidence` member is an
+  unexpected member like any other: its keys and all of its string values are scanned in full, and
+  a fragment in it is answered `shell-fragment` before the schema would reject it.
+
+  Not applied to string values elsewhere in an evidence fact: telemetry fields, the other members of
   `ownership_observation` (`git_source`, `gitops_application`, ...) and free text. That is
   observation text, not a command argument: URLs with query strings, Kafka configuration
   (`a=1;b=2`), log lines (`lag > 1000`), multi-line text, `<none>` and `->` are legitimate there and

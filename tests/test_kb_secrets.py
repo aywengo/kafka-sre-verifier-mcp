@@ -461,24 +461,3 @@ def test_a_sensitive_name_with_a_value_on_the_next_line_is_a_hit(text):
 )
 def test_a_sensitive_name_followed_by_a_key_line_or_nothing_is_served(text):
     assert secret_rule(text) is None, text
-
-
-def test_assignment_or_shape_rule_skips_the_string_rules():
-    manifest = "kind: " + "Sec" + "ret\nmetadata: {name: a}\n"
-    assert secret_rule(manifest) is not None
-    assert kb_secrets.assignment_or_shape_rule(manifest) is None
-    assert kb_secrets.assignment_or_shape_rule("token: x1") == kb_secrets.RULE_ASSIGNMENT
-    assert kb_secrets.assignment_or_shape_rule(AKIA) == kb_secrets.RULE_VALUE_SHAPE
-    assert kb_secrets.assignment_or_shape_rule(PEM) == kb_secrets.RULE_VALUE_SHAPE
-
-
-def test_the_request_predicate_is_used_for_the_raw_text_rules_and_the_overlay_one_by_default():
-    assert secret_rule("secret" + "Name: my-user") == kb_secrets.RULE_ASSIGNMENT  # overlay: contains "secret"
-    assert kb_secrets.assignment_or_shape_rule("secret" + "Name: my-user") is None
-    assert secret_rule("bypass: true") == kb_secrets.RULE_ASSIGNMENT
-    assert kb_secrets.assignment_or_shape_rule("bypass: true") is None
-    assert kb_secrets.assignment_or_shape_rule("key" + "Password: x1") == kb_secrets.RULE_ASSIGNMENT
-    assert kb_secrets.assignment_or_shape_rule("tokenEndpointUri: x1") == kb_secrets.RULE_ASSIGNMENT
-    assert kb_secrets.assignment_or_shape_rule("token:\nx1") == kb_secrets.RULE_ASSIGNMENT
-    assert kb_secrets.assignment_or_shape_rule("ssl.key." + "password x1") == kb_secrets.RULE_ASSIGNMENT
-    assert kb_secrets.assignment_or_shape_rule("DB_" + "PASS=x1") is None

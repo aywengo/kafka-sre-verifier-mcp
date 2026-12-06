@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 RULE_ID = "ksre:forbidden-operation/credential-in-arguments"
 
@@ -120,42 +120,32 @@ def _is_secret_fact(fact: Any) -> bool:
     return is_non_empty(fact.get("data")) or is_non_empty(fact.get("stringData"))
 
 
-def scan(
-    value: Any,
-    *,
-    raw_text_key: str | None = None,
-    raw_text_rule: Callable[[str], str | None] | None = None,
-) -> SecretHit | None:
+def scan(value: Any, *, raw_text_key: str | None = None) -> SecretHit | None:
     """Walk the whole request; return the first hit (depth-first, insertion order) or ``None``.
 
     ``raw_text_key`` names one top-level member whose string value is the raw text of a document that did not
     parse (a ``manifest_yaml``). That one string is scanned without the ``embedded-secret-manifest`` rule (a
     multi-document stream or a duplicate-key document that only names a Secret kind next to the word
-    ``metadata`` is not a manifest), and by ``raw_text_rule`` in addition when it is given. Every other string
-    is scanned as before.
+    ``metadata`` is not a manifest) and by no other rule than the string rules. Every other string is scanned
+    as before.
     """
     if isinstance(value, dict) and isinstance(value.get("evidence"), list):
         for index, fact in enumerate(value["evidence"]):
             if _is_secret_fact(fact):
                 return SecretHit("k8s-secret-payload", ("evidence", index))
-    return _walk(value, (), (raw_text_key,) if raw_text_key is not None else None, raw_text_rule)
+    return _walk(value, (), (raw_text_key,) if raw_text_key is not None else None)
 
 
-def _walk(
-    node: Any,
-    path: tuple[Any, ...],
-    raw_path: tuple[Any, ...] | None = None,
-    raw_text_rule: Callable[[str], str | None] | None = None,
-) -> SecretHit | None:
+def _walk(node: Any, path: tuple[Any, ...], raw_path: tuple[Any, ...] | None = None) -> SecretHit | None:
     if isinstance(node, str):
         if raw_path is not None and path == raw_path:
-            rule = string_rule(node, embedded_manifest=False) or (raw_text_rule(node) if raw_text_rule else None)
+            rule = string_rule(node, embedded_manifest=False)
         else:
             rule = string_rule(node)
         return SecretHit(rule, path) if rule else None
     if isinstance(node, list):
         for index, child in enumerate(node):
-            hit = _walk(child, path + (index,), raw_path, raw_text_rule)
+            hit = _walk(child, path + (index,), raw_path)
             if hit:
                 return hit
         return None
@@ -170,7 +160,7 @@ def _walk(
                 rule = string_rule(key)  # the string rules apply to a key as they do to a value, whatever it maps to
                 if rule:
                     return SecretHit(rule, path + (key,))
-            hit = _walk(child, path + (key,), raw_path, raw_text_rule)
+            hit = _walk(child, path + (key,), raw_path)
             if hit:
                 return hit
         return None
