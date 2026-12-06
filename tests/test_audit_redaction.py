@@ -156,36 +156,78 @@ def with_stderr(monkeypatch) -> Stream:
     return stream
 
 
-@pytest.mark.parametrize("name", list(CLASSES))
-def test_the_guard_alone_stops_a_hostile_pass_through_over_http(name, monkeypatch):
+class HostileVerifier(Verifier):
+    """Hands the transport an otherwise valid finished envelope that carries ``text`` in every string a record is built from."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(judge=None)
+        self.text = text
+
+    def tools(self) -> list[dict[str, Any]]:
+        """The stdio SDK checks a reply against the output schema, which a closed vocabulary would refuse: drop it so the text arrives."""
+        return [{**d, "outputSchema": None} for d in super().tools()]
+
+    def evaluate(self, tool_name: str, arguments: Any) -> dict[str, Any]:
+        envelope = super().evaluate(tool_name, arguments)
+        result = envelope["result"]
+        result["verdict"] = "block"
+        result["violations"] = [{"rule": self.text, "code": self.text, "category": self.text, "message": self.text, "subject": self.text}]
+        result["claim_status"] = self.text
+        result["failure_mode"] = self.text
+        envelope["details"] = {**(envelope.get("details") or {}), "note": self.text}
+        return envelope
+
+
+def audit_lines(stream: Stream) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in stream.getvalue().splitlines() if "schema_version" in line]
+
+
+def assert_only_the_minimal_record(name: str, stream: Stream) -> None:
     text, needle = CLASSES[name]
-    arguments = hostile_pass_through("SYNTHETIC-SECRET-MARKER-91" + name.replace("-", "x"))
-    stream = with_stderr(monkeypatch)
-    verifier = Verifier(judge=None)
-    with InProcessServer(verifier, audit=Audit()) as server:
-        # the control: with the checks working, the id is withheld and the record is the full one
-        status, _, body = server.request("POST", route_for("evaluate_risk"), json.dumps(arguments).encode(), JSON)
-        assert status == 200 and json.loads(body)["result"]["violations"][0]["rule"].endswith("-91" + name.replace("-", "x"))
-        settled(stream.getvalue, quiet=0.3)
-        first = [json.loads(line) for line in stream.getvalue().splitlines() if "schema_version" in line]
-        assert len(first) == 1 and list(first[0])[:2] == ["schema_version", "timestamp"] and first[0]["withheld"] == [EXPECTED_WITHHELD]
-        stream.truncate(0)
-        stream.seek(0)
-        disable_field_checks(monkeypatch)
-        status, _, body = server.request("POST", route_for("evaluate_risk"), json.dumps(arguments).encode(), JSON)
-        assert status == 200
-        settled(stream.getvalue, quiet=0.3)
-    records = [json.loads(line) for line in stream.getvalue().splitlines() if "schema_version" in line]
-    assert len(records) == 1 and list(records[0]) == MINIMAL_KEYS and records[0]["withheld"] == ["record"]
-    assert records[0]["request_hash"] is not None
-    assert "marker" not in stream.getvalue().lower()
+    records = audit_lines(stream)
+    assert len(records) == 1, (name, len(records))
+    assert list(records[0]) == MINIMAL_KEYS and records[0]["withheld"] == ["record"], (name, records[0])
     assert_schema_valid(records[0])
+    captured = stream.getvalue()
+    lowered = captured.lower()
+    assert text not in captured and one_line(text) not in captured and needle.lower() not in lowered, f"{name}: the class text reached the stream"
 
 
-def test_the_guard_alone_stops_every_secret_class_in_a_pass_through_field_over_http(monkeypatch):
-    """A caller text of each class that a disabled check would copy: the minimal record is written and none of it is seen."""
+@pytest.mark.parametrize("tool", ["check_action", "evaluate_risk"])
+@pytest.mark.parametrize("name", list(CLASSES))
+def test_the_guard_alone_stops_every_secret_class_in_the_finished_envelope_over_http(name, tool, monkeypatch):
+    """The class text is in the finished envelope the transport hands to the audit path, with the per-field checks disabled."""
+    text, _ = CLASSES[name]
     stream = with_stderr(monkeypatch)
     disable_field_checks(monkeypatch)
+    with InProcessServer(HostileVerifier(text), audit=Audit()) as server:
+        status, _, body = server.request("POST", route_for(tool), json.dumps(tool_requests()[tool]).encode(), JSON)
+        assert status == 200 and text in json.loads(body)["result"]["violations"][0]["rule"]  # the control: the text is in the answer
+        settled(stream.getvalue, quiet=0.3)
+    assert_only_the_minimal_record(name, stream)
+
+
+@pytest.mark.parametrize("tool", ["check_action", "evaluate_risk"])
+@pytest.mark.parametrize("name", list(CLASSES))
+def test_the_guard_alone_stops_every_secret_class_in_the_finished_envelope_over_stdio(name, tool, monkeypatch):
+    text, _ = CLASSES[name]
+    stream = with_stderr(monkeypatch)
+    disable_field_checks(monkeypatch)
+    server = build_server(HostileVerifier(text), Audit())
+    arguments = tool_requests()[tool]
+
+    async def call() -> None:
+        async with create_connected_server_and_client_session(server) as client:
+            reply = await client.call_tool(tool, arguments)
+            assert reply.isError is False and reply.structuredContent["result"]["violations"][0]["rule"] == text  # the control
+
+    anyio.run(call)
+    assert_only_the_minimal_record(name, stream)
+
+
+def test_the_secret_scan_refuses_these_requests_upstream_and_their_audit_records_are_clean(monkeypatch):
+    """Not a guard test: a request that carries a class text is mostly refused by the secret scan, so the text never reaches the audit builder."""
+    stream = with_stderr(monkeypatch)
     with InProcessServer(Verifier(), audit=Audit()) as server:
         for name, (text, needle) in CLASSES.items():
             det = det_result("block", "tool-execution")
@@ -195,27 +237,22 @@ def test_the_guard_alone_stops_every_secret_class_in_a_pass_through_field_over_h
         settled(stream.getvalue, quiet=0.3)
     logs, records = split_stream(stream.getvalue())
     assert len(records) == len(CLASSES)
-    assert [list(r) for r in records].count(MINIMAL_KEYS) >= 1  # the control: the guard did write a minimal record
-    assert_no_secret("guard", stream.getvalue())
+    assert_no_secret("upstream", stream.getvalue())
     for record in records:
         assert_schema_valid(record)
+        assert list(record) in (RECORD_KEYS, MINIMAL_KEYS)
 
 
-def test_the_guard_alone_stops_a_hostile_pass_through_over_stdio(monkeypatch):
+def test_a_marker_in_a_pass_through_rule_is_withheld_and_the_record_is_the_full_one(monkeypatch):
+    """The control of the guard tests: with the checks working, the id is withheld and the record is the full one."""
     text, needle = CLASSES["marker"]
-    arguments = hostile_pass_through(text)
     stream = with_stderr(monkeypatch)
-    disable_field_checks(monkeypatch)
-    server = build_server(Verifier(), Audit())
-
-    async def call() -> None:
-        async with create_connected_server_and_client_session(server) as client:
-            reply = await client.call_tool("evaluate_risk", arguments)
-            assert reply.isError is False and reply.structuredContent["result"]["violations"][0]["rule"].startswith("ksre:forbidden-operation/SYNTHETIC")
-
-    anyio.run(call)
-    _, records = split_stream(stream.getvalue())
-    assert len(records) == 1 and list(records[0]) == MINIMAL_KEYS and records[0]["withheld"] == ["record"]
+    with InProcessServer(Verifier(judge=None), audit=Audit()) as server:
+        status, _, body = server.request("POST", route_for("evaluate_risk"), json.dumps(hostile_pass_through(text)).encode(), JSON)
+        assert status == 200 and json.loads(body)["result"]["violations"][0]["rule"].startswith("ksre:forbidden-operation/")
+        settled(stream.getvalue, quiet=0.3)
+    records = audit_lines(stream)
+    assert len(records) == 1 and list(records[0]) == RECORD_KEYS and records[0]["withheld"] == [EXPECTED_WITHHELD]
     assert needle.lower() not in stream.getvalue().lower()
 
 

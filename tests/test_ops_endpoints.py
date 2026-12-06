@@ -330,7 +330,7 @@ def test_other_methods_are_405_with_the_static_envelope_and_one_rejected_line(ro
 
 
 @pytest.mark.parametrize("route", OPS)
-@pytest.mark.parametrize("host", ["stranger.example", "127.0.0.1:1", "", None])
+@pytest.mark.parametrize("host", ["stranger", "127.0.0.1:1", "", None])
 def test_a_bad_host_is_421_on_the_ops_routes(route, host, capsys):
     with InProcessServer() as srv:
         capsys.readouterr()
@@ -357,7 +357,7 @@ def test_no_request_text_reaches_a_response_a_log_line_or_the_metrics(capsys):
             bodies.append(srv.request("GET", path, headers={f"X-{MARKER}": MARKER, "User-Agent": MARKER, "Accept": MARKER})[2])
         for route in OPS:
             bodies.append(srv.request("GET", route, headers={f"X-{MARKER}": MARKER, "Cookie": f"a={MARKER}"})[2])
-            bodies.append(srv.request("GET", route, host=f"{MARKER}.example:{srv.port}")[2])
+            bodies.append(srv.request("GET", route, host=f"{MARKER}:{srv.port}")[2])
             bodies.append(srv.request("POST", f"{route}?{MARKER}", MARKER.encode(), {"Content-Type": f"{MARKER}/x"})[2])
         bodies.append(srv.raw(f"{MARKER} /healthz HTTP/1.1\r\nHost: 127.0.0.1:{srv.port}\r\n\r\n".encode())[2])
         bodies.append(srv.raw(f"GET /healthz {MARKER}\r\nHost: 127.0.0.1:{srv.port}\r\n\r\n".encode())[2])

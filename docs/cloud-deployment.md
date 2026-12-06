@@ -128,7 +128,7 @@ Notes on this manifest:
 - **Bind address.** `POD_IP` comes from the downward API (`status.podIP`), and Kubernetes expands `$(POD_IP)` in `args`. The server then binds the Pod address only. The literal bound address is always an accepted `Host` name, and the kubelet's probes use the Pod address as `Host`, so the probes pass the `Host` check without any extra header.
 - **The alternative, `--host 0.0.0.0`.** The wildcard address is accepted by `--bind-non-loopback`, but it is not itself an accepted `Host` name. The kubelet's probes would then be refused with 421 unless each probe sets `httpHeaders` with `name: Host` and `value: localhost`. It also listens on every interface of the Pod. The Pod address is the reference choice: no probe header to maintain, and no listener on an interface the Pod was not meant to serve on.
 - **Resources.** The requests and limits are starting values, not measurements. Size them from your own load.
-- **Probes.** `/healthz` answers while the server is serving and checks nothing else, so it is the liveness probe. `/readyz` re-runs the ontology self-check (cached for a short fixed time) and checks that the loaded knowledge-base identity still matches the one taken at startup, so it is the readiness and startup probe. A successful probe writes no log line and no audit record.
+- **Probes.** `/healthz` answers while the server is serving and checks nothing else, so it is the liveness probe. `/readyz` re-runs the ontology self-check (cached for a short fixed time) and checks that the loaded knowledge-base identity still matches the one taken at startup (a report of the verification made at startup, not a re-verification of the directories), so it is the readiness and startup probe. A successful probe writes no log line and no audit record.
 - **No writable volume.** The manifest has no `volumes` entry. The proof script runs the image with no tmpfs.
 - **Replicas.** The service is stateless, so replicas need no coordination.
 
@@ -247,7 +247,7 @@ These settings fit the Pod Security Standard `restricted`: it requires non-root,
 
 ## 7. The proof script
 
-`scripts/container_proof.sh [tag]` builds the image and checks the properties above. CI runs the same script in its `container` job. Run it locally with `bash scripts/container_proof.sh`. It uses `docker`, or the runtime named in `CONTAINER_RUNTIME`.
+`scripts/container_proof.sh [tag]` builds the image and checks the properties above. CI runs the same script in its `container` job. Run it locally with `bash scripts/container_proof.sh`. It uses `docker`, or the runtime named in `CONTAINER_RUNTIME` (`podman` is accepted and has not been exercised).
 
 It starts the image with its own default user and default command, with `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--network none` and no tmpfs, and then shows:
 

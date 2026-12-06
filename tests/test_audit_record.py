@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -14,7 +15,8 @@ from audit_support import (
 )
 from fixture_support import expand, load_suite
 from risk_support import StubJudge, answer, det_result, request
-from ksre_verifier import __version__, audit
+from ksre import verdicts
+from ksre_verifier import __version__, audit, results
 from ksre_verifier import envelope as env
 from ksre_verifier.audit import Audit, build_record, guarded_line, minimal_record, request_hash
 from ksre_verifier.core import Verifier
@@ -115,6 +117,18 @@ def test_a_failure_mode_is_one_of_the_three_words():
     assert record_of("check_action", bad)[0]["verifier"]["failure_mode"] == "unknown-schema-or-version"
 
 
+def test_any_other_failure_mode_word_of_a_passed_through_result_is_null_and_named():
+    """``verifier-unreachable`` is an ontology word, not one of the three of the schema: it is not written."""
+    det = verdicts.fail_closed("verifier-unreachable", "tool-execution", bundle_digest=results.pinned_digest())
+    record, envelope = record_of("evaluate_risk", request(det))
+    assert envelope["result"]["failure_mode"] == "verifier-unreachable"  # the control: it was passed through
+    assert record["verifier"]["failure_mode"] is None and record["withheld"] == ["verifier.failure_mode"]
+    assert_schema_valid(record)
+    kept = verdicts.fail_closed("timeout", "tool-execution", bundle_digest=results.pinned_digest())
+    record, _ = record_of("evaluate_risk", request(kept))
+    assert record["verifier"]["failure_mode"] == "timeout" and record["withheld"] == []
+
+
 # ------------------------------------------------------------------------------------------------ request_hash
 
 
@@ -127,6 +141,17 @@ def test_the_hash_is_the_documented_one_and_depends_on_tool_and_arguments():
     assert request_hash("check_action", a) != request_hash("check_config", a)
     assert request_hash("check_action", {"b": 1, "a": 2}) == request_hash("check_action", {"a": 2, "b": 1})  # canonical: sorted keys
     assert len(one["request_hash"]) == len("sha256:") + 64 and one["request_hash"] == one["request_hash"].lower()
+
+
+def test_the_hash_rendering_is_pinned_by_an_explicit_canonical_string():
+    """Numbers are rendered as Python's ``json`` renders the decoded value; a producer in another language must do the same."""
+    text = '{"zeta": {"y": 1.0, "x": 1e1}, "alpha": [1e22, "caf\\u00e9 \\u4e2d"], "n": {"k2": 1, "k1": 2}}'
+    arguments = json.loads(text)
+    canonical = '{"arguments":{"alpha":[1e+22,"caf\u00e9 \u4e2d"],"n":{"k1":2,"k2":1},"zeta":{"x":10.0,"y":1.0}},"tool":"check_action"}'
+    assert "10.0" in canonical and '"x":10.0' in canonical and "1e+22" in canonical and "caf\u00e9" in canonical  # not ASCII-escaped, floats keep .0
+    expected = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    assert request_hash("check_action", arguments) == expected
+    assert build_record(VERIFIER.evaluate("check_action", REQUESTS["check_action"]), arguments, "http")["request_hash"] == expected
 
 
 def test_the_hash_is_null_for_an_unknown_tool_or_without_arguments():

@@ -23,8 +23,8 @@ document says how the service uses them and never restates them as its own vocab
   judge stage (section 13.4), and never at startup. Apart from the two lookup tools (P9) and
   `evaluate_risk`, it only evaluates the JSON it is given against the pinned ontology. The only files
   it reads outside its own package are the directories named by `--bundle-dir` and `--overlay-dir`,
-  once, at startup (P9). After startup the only files it reads are those of its own installed ontology
-  package, for the readiness check of section 8.3 (at most once per cache period of 5 seconds). How far the tests can prove the single outbound module is stated in section 10
+  once, at startup (P9). After startup it reads only its own package data and, for the readiness check of
+  section 8.3, the files of its installed ontology package (at most once per cache period of 5 seconds). How far the tests can prove the single outbound module is stated in section 10
   (last limitation).
 - P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate`. `check_action`,
   `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate` (section 10).
@@ -1419,7 +1419,9 @@ exact `Content-Length`).
     (`details.kb`, 12.4) and of the bundle `manifest_sha256`. A check is `ok` only when the knowledge base still reports
     exactly that identity, the identity validates against the `kb_identity` definition of the `lookup_kb` output schema,
     and the part carries a well-formed SHA-256 (the bundle `manifest_sha256`, which must also equal the loaded
-    manifest digest; the overlay `digest`). Anything else, an exception included, is `failed`.
+    manifest digest; the overlay `digest`). Anything else, an exception included, is `failed`. These two checks report the
+    verification made at startup (the loaded knowledge base is immutable, P9); they are not a re-verification of the
+    directories and can change only if the loaded object were to change.
   - The body never contains a path, a flag value, an exception text or a digest. A failure inside the readiness code is the
     static 503 body with every check `failed`, never a 500.
 - `GET /metrics`: 200, `Content-Type: text/plain; version=0.0.4; charset=utf-8`, the Prometheus text exposition
@@ -1438,6 +1440,9 @@ exact `Content-Length`).
 
   A verification call is a call answered by `Verifier.evaluate` (the `request` log event) or a decoded-body limit
   rejection (section 2.3, which stdio evaluates in the core). Every other `rejected` log event is a transport rejection.
+  The one case where the two transports differ is an oversize request: over HTTP a body whose `Content-Length` exceeds
+  262144 is rejected unread (413, no decoded body), so it is a transport rejection and not a verification call; over stdio
+  the same oversize arguments reach the core, which evaluates them, so that is a verification call.
   The histogram has the cumulative buckets `le` = `0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 2.5 5 10 +Inf`, `_sum` and
   `_count`; `_count` of a tool equals its verification count.
 
@@ -1474,7 +1479,8 @@ around it, and the knowledge-base boundary of 12.6 applies to every caller that 
 `--audit-log` is a boolean flag valid with both transports and off by default; off, the stderr stream is exactly the one
 described in section 8. On, one audit record is written to stderr for every verification call (the set of 8.3: every call
 answered by `Verifier.evaluate` and every decoded-body limit rejection; other transport rejections, `GET /v1/tools` and the
-operational `GET` routes write none), after the log line of the call, as one compact JSON line of a second, closed shape
+operational `GET` routes write none; an HTTP body whose `Content-Length` exceeds 262144 is rejected unread and writes none,
+while the same oversize arguments over stdio reach the core and do write one), after the log line of the call, as one compact JSON line of a second, closed shape
 with `schema_version` and no `event` key. A record holds closed words, ids matched against pinned data, a request hash,
 versions and a timestamp, never request text (P4: the passed-through result of `evaluate_risk` is caller text and is
 re-derived, not copied). The audit path never raises and never changes an answer. The record, its checks, the redaction guard,

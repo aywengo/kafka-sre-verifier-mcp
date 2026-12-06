@@ -3,7 +3,7 @@
 #
 #   bash scripts/container_proof.sh [image-tag]
 #
-# CONTAINER_RUNTIME selects the runtime (default: docker; podman is the other tested value).
+# CONTAINER_RUNTIME selects the runtime (default: docker; CONTAINER_RUNTIME=podman is accepted and has not been exercised).
 # The container runs with a read-only root, no capabilities, no new privileges, no network and no tmpfs.
 set -euo pipefail
 

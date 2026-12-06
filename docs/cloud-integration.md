@@ -2,7 +2,7 @@
 
 This is a contract document, not an implementation. It says where a multi-tenant or role-based deployment attaches to `kafka-sre-verifier-mcp`, and what stays outside the service.
 
-This slice adds **no authentication, no user store, no tenant runtime and no authorization decision** to the service. The service never echoes or logs a credential or a header (contract P4). A verdict is not an authorization: every response has `grants_write_authority: false` (P3).
+The service has **no authentication, no user store, no tenant runtime and makes no authorization decision**, and this contract adds none. The service never echoes or logs a credential or a header (contract P4). A verdict is not an authorization: every response has `grants_write_authority: false` (P3).
 
 The reference container and Kubernetes manifests are in [`cloud-deployment.md`](cloud-deployment.md). The audit record is in [`audit-v1.md`](audit-v1.md). The wire contract is [`contract-v1.md`](contract-v1.md). Names here are placeholders: `verifier` is the service and `gateway` is the component in front of it.
 
@@ -73,7 +73,7 @@ To check a rollout, `/readyz` reports the loaded knowledge base as `ok` or `not-
 **The outside component must:**
 
 - add tenant and environment attributes in its own pipeline, for example from the container or pod it read the line from. The service never adds them;
-- join a gateway record to a verifier record on `request_hash`. The hash is computed from the tool name and the decoded arguments, so the gateway can compute the same value for the same call without carrying the request. The exact input is defined in `audit-v1.md`;
+- join a gateway record to a verifier record on `request_hash`. The hash is computed from the tool name and the decoded arguments, so a gateway that reproduces the exact rule of `audit-v1.md` gets the same value for the same call without carrying the request. Bodies that hold a non-integer number or an integral-float number (`1.0`, `1e1`) are where implementations differ, because the rule renders numbers as Python's `json` does; a gateway that cannot reproduce that should correlate by its own request id, recorded next to the verifier's `request_hash` in its pipeline;
 - not expect a record for a call the service did not evaluate. A rejected request (for example a bad `Host`) and the operational `GET` routes write no audit record.
 
 ## What a multi-tenant deployment must not assume

@@ -63,7 +63,7 @@ def run(fake, tmp_path_factory):
             http.request("GET", "/v1/check-action")[0],  # wrong method
             http.request("PUT", "/v1/check-action", b"{}", JSON)[0],
             http.request("POST", "/healthz", b"{}", JSON)[0],
-            http.request("POST", "/v1/check-action", b"{}", JSON, host="elsewhere.example")[0],  # bad Host
+            http.request("POST", "/v1/check-action", b"{}", JSON, host="elsewhere")[0],  # bad Host
             http.request("POST", "/v1/check-action", b"{not json", JSON)[0],  # undecodable body
             http.request("POST", "/v1/check-action", b"[1]", JSON)[0],  # not an object
             http.request("POST", "/v1/check-action", b"{}", {"Content-Type": "text/plain"})[0],  # wrong content type

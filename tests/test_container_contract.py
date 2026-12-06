@@ -133,6 +133,7 @@ def test_no_add_no_broad_copy_and_nothing_copies_git() -> None:
                 assert source not in (".", "./", "*"), rest
                 assert ".git" not in source.split("/"), rest
             assert not re.match(r"\.\s", rest), rest
+    assert not re.search(r"^#\s*syntax\s*=", DOCKERFILE.read_text(), re.M | re.I)  # no frontend directive: it would pull an unpinned image
     assert not re.search(r"\bapt(-get)?\b", DOCKERFILE.read_text().replace("\n#", "\n"))  # no package installs
 
 
@@ -285,7 +286,7 @@ CIDR = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){0,3}/\d{1,2}\b")
 TLDS = "com|org|net|io|dev|local|internal|cluster|svc|example|test|invalid|localdomain|co|ai|cloud|app"
 DOMAIN = re.compile(rf"\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:{TLDS})\b", re.I)
 ALLOWED_DOMAINS = {"docker.io", "ghcr.io", "github.com", "networking.k8s.io"}
-HOME_PATH = re.compile(r"(?:/Users/|/home/|~/|C:\\Users\\)")
+HOME_PATH = re.compile("(?:/Us" + "ers/|/ho" + "me/|~/|C:\\\\Us" + "ers\\\\)")
 KUBECTL_APPLY = re.compile(r"kubectl\s+(?:apply|create|replace|patch|delete|config|--context)", re.I)
 
 
@@ -312,11 +313,16 @@ def test_public_hygiene(name: str, text: str) -> None:
 
 
 def test_hygiene_scan_actually_detects() -> None:
-    assert IPV4.findall("host 10.1.2.3 and 127.0.0.1") == ["10.1.2.3", "127.0.0.1"]
-    assert CIDR.findall("range 10.0.0.0/8") == ["10.0.0.0/8"]
-    assert DOMAIN.findall("see registry.example.com now") == ["registry.example.com"]
+    # the detector self-test inputs are assembled at run time, so the file holds none of the shapes it looks for
+    other_ip = ".".join(("10", "1", "2", "3"))
+    cidr = ".".join(("10", "0", "0", "0")) + "/" + "8"
+    domain = ".".join(("registry", "example", "com"))
+    home_path = "/" + "Users" + "/" + "someone" + "/x"
+    assert IPV4.findall(f"host {other_ip} and 127.0.0.1") == [other_ip, "127.0.0.1"]
+    assert CIDR.findall(f"range {cidr}") == [cidr]
+    assert DOMAIN.findall(f"see {domain} now") == [domain]
     assert KUBECTL_APPLY.search("run kubectl apply -f x")
-    assert HOME_PATH.search("/Users/someone/x")
+    assert HOME_PATH.search(home_path)
 
 
 def test_documents_do_not_overclaim_authority() -> None:

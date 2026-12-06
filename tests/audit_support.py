@@ -61,7 +61,7 @@ def secret_classes() -> dict[str, tuple[str, str]]:
         "bearer": ("Bear" + "er " + token, token),
         "jwt": ("ey" + "J" + "SYNTHETICHEADER" + "." + "SYNTHETICPAYLOAD" + "." + "SYNTHETICSIGNATURE", "SYNTHETICPAYLOAD"),
         "password": ("pass" + "word=" + "synthetic-pw-1234", "synthetic-pw-1234"),
-        "url-userinfo": ("https://" + "svc" + ":" + "synthetic-pw-5678" + "@h.example/x", "synthetic-pw-5678"),
+        "url-userinfo": ("https://" + "svc" + ":" + "synthetic-pw-5678" + "@verifier/x", "synthetic-pw-5678"),
         "pem": ("-----BEGIN " + "PRIVATE KEY" + "-----", "-----BEGIN "),
         "k8s-secret": ("kind: " + "Secret" + "\ndata:\n  value: " + "c3ludGhldGljLTAwMQ==", "c3ludGhldGljLTAwMQ"),
         "authorization": ("Authorization: " + "Basic " + basic, basic),

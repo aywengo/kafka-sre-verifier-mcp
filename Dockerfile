@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # kafka-sre-verifier-mcp: minimal two-stage image.
 # Every base image is a public image pinned by the digest of its multi-architecture index.
 
