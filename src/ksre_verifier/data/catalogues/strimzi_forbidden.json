@@ -1,0 +1,920 @@
+{
+ "builder": "build_catalogues_a3/3",
+ "resources": {
+  "CruiseControl": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "bootstrap.servers",
+      "client.id",
+      "zookeeper.",
+      "network.",
+      "security.",
+      "failed.brokers.zk.path",
+      "webserver.http.",
+      "webserver.ssl.",
+      "webserver.api.urlprefix",
+      "webserver.session.path",
+      "webserver.accesslog.",
+      "two.step.",
+      "request.reason.required",
+      "metric.reporter.sampler.bootstrap.servers",
+      "capacity.config.file",
+      "self.healing.",
+      "ssl.",
+      "kafka.broker.failure.detection.enable",
+      "topic.config.provider.class"
+     ],
+     "line": 1629,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.cipher.suites",
+      "ssl.protocol",
+      "ssl.enabled.protocols",
+      "webserver.http.cors.enabled",
+      "webserver.http.cors.origin",
+      "webserver.http.cors.exposeheaders",
+      "webserver.security.enable"
+     ],
+     "line": 1629,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.cruiseControl.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "ssl.cipher.suites",
+    "ssl.protocol",
+    "ssl.enabled.protocols",
+    "webserver.http.cors.enabled",
+    "webserver.http.cors.origin",
+    "webserver.http.cors.exposeheaders",
+    "webserver.security.enable"
+   ],
+   "forbidden_keys": [],
+   "forbidden_prefixes": [
+    "bootstrap.servers",
+    "client.id",
+    "zookeeper.",
+    "network.",
+    "security.",
+    "failed.brokers.zk.path",
+    "webserver.http.",
+    "webserver.ssl.",
+    "webserver.api.urlprefix",
+    "webserver.session.path",
+    "webserver.accesslog.",
+    "two.step.",
+    "request.reason.required",
+    "metric.reporter.sampler.bootstrap.servers",
+    "capacity.config.file",
+    "self.healing.",
+    "ssl.",
+    "kafka.broker.failure.detection.enable",
+    "topic.config.provider.class"
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:1629"
+  },
+  "Kafka": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "advertised."
+     ],
+     "line": 50,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "authorizer."
+     ],
+     "line": 51,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "broker."
+     ],
+     "line": 52,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "controller"
+     ],
+     "line": 53,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cordoned.log.dirs"
+     ],
+     "line": 54,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.reporter.bootstrap."
+     ],
+     "line": 55,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.topic"
+     ],
+     "line": 56,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "host.name"
+     ],
+     "line": 57,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "inter.broker.listener.name"
+     ],
+     "line": 58,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "listener."
+     ],
+     "line": 59,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "listeners."
+     ],
+     "line": 60,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "log.dir"
+     ],
+     "line": 61,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "password."
+     ],
+     "line": 62,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "port"
+     ],
+     "line": 63,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "process.roles"
+     ],
+     "line": 64,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "sasl."
+     ],
+     "line": 65,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "security."
+     ],
+     "line": 66,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "servers,node.id"
+     ],
+     "line": 67,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "ssl."
+     ],
+     "line": 68,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "super.user"
+     ],
+     "line": 69,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/managing/con-managed-broker-config-properties.adoc",
+     "items": [
+      "node.id"
+     ],
+     "line": 16,
+     "role": "forbidden_keys"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/managing/con-managed-broker-config-properties.adoc",
+     "items": [
+      "log.dirs"
+     ],
+     "line": 17,
+     "role": "forbidden_keys"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/managing/con-managed-broker-config-properties.adoc",
+     "items": [
+      "listeners"
+     ],
+     "line": 18,
+     "role": "forbidden_keys"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/managing/con-managed-broker-config-properties.adoc",
+     "items": [
+      "authorization"
+     ],
+     "line": 19,
+     "role": "forbidden_keys"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/managing/con-managed-broker-config-properties.adoc",
+     "items": [
+      "authentication"
+     ],
+     "line": 20,
+     "role": "forbidden_keys"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/managing/con-managed-broker-config-properties.adoc",
+     "items": [
+      "cordoned.log.dirs"
+     ],
+     "line": 21,
+     "role": "forbidden_keys"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.topic.num.partitions"
+     ],
+     "line": 78,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.topic.replication.factor"
+     ],
+     "line": 79,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.topic.retention.ms"
+     ],
+     "line": 80,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.topic.auto.create.retries"
+     ],
+     "line": 81,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.topic.auto.create.timeout.ms"
+     ],
+     "line": 82,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "cruise.control.metrics.topic.min.insync.replicas"
+     ],
+     "line": 83,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "controller.quorum.election.backoff.max.ms"
+     ],
+     "line": 85,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "controller.quorum.election.timeout.ms"
+     ],
+     "line": 86,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "controller.quorum.fetch.timeout.ms"
+     ],
+     "line": 87,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "connections.max.reauth.ms"
+     ],
+     "line": 89,
+     "role": "exception_globs"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "max.connections"
+     ],
+     "line": 90,
+     "role": "exception_globs"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "max.connections.per.ip"
+     ],
+     "line": 91,
+     "role": "exception_globs"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "max.connections.per.ip.overrides"
+     ],
+     "line": 92,
+     "role": "exception_globs"
+    },
+    {
+     "file": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc",
+     "items": [
+      "max.connection.creation.rate"
+     ],
+     "line": 93,
+     "role": "exception_globs"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/con-common-configuration-properties.adoc",
+     "items": [
+      "ssl.enabled.protocols"
+     ],
+     "line": 58,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/con-common-configuration-properties.adoc",
+     "items": [
+      "ssl.protocol"
+     ],
+     "line": 59,
+     "role": "exceptions"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/con-common-configuration-properties.adoc",
+     "items": [
+      "ssl.cipher.suites"
+     ],
+     "line": 67,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.kafka.config",
+   "exception_globs": [
+    "listener.name.*.connections.max.reauth.ms",
+    "listener.name.*.max.connections",
+    "listener.name.*.max.connections.per.ip",
+    "listener.name.*.max.connections.per.ip.overrides",
+    "listener.name.*.max.connection.creation.rate"
+   ],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "cruise.control.metrics.topic.num.partitions",
+    "cruise.control.metrics.topic.replication.factor",
+    "cruise.control.metrics.topic.retention.ms",
+    "cruise.control.metrics.topic.auto.create.retries",
+    "cruise.control.metrics.topic.auto.create.timeout.ms",
+    "cruise.control.metrics.topic.min.insync.replicas",
+    "controller.quorum.election.backoff.max.ms",
+    "controller.quorum.election.timeout.ms",
+    "controller.quorum.fetch.timeout.ms",
+    "ssl.enabled.protocols",
+    "ssl.protocol",
+    "ssl.cipher.suites"
+   ],
+   "forbidden_keys": [
+    "node.id",
+    "log.dirs",
+    "listeners",
+    "authorization",
+    "authentication",
+    "cordoned.log.dirs"
+   ],
+   "forbidden_prefixes": [
+    "advertised.",
+    "authorizer.",
+    "broker.",
+    "controller",
+    "cordoned.log.dirs",
+    "cruise.control.metrics.reporter.bootstrap.",
+    "cruise.control.metrics.topic",
+    "host.name",
+    "inter.broker.listener.name",
+    "listener.",
+    "listeners.",
+    "log.dir",
+    "password.",
+    "port",
+    "process.roles",
+    "sasl.",
+    "security.",
+    "servers,node.id",
+    "ssl.",
+    "super.user"
+   ],
+   "pointer": "raw/strimzi/documentation/modules/appendix_crds.adoc:83",
+   "source": "raw/strimzi/documentation/api/io.strimzi.api.kafka.model.kafka.KafkaClusterSpec.adoc:48"
+  },
+  "KafkaBridge": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "kafka.",
+      "http.",
+      "bridge.metrics."
+     ],
+     "line": 3250,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "bridge.id",
+      "bridge.tracing",
+      "bridge.metrics"
+     ],
+     "line": 3250,
+     "role": "forbidden_keys"
+    }
+   ],
+   "config_path": "spec.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [],
+   "forbidden_keys": [
+    "bridge.id",
+    "bridge.tracing",
+    "bridge.metrics"
+   ],
+   "forbidden_prefixes": [
+    "kafka.",
+    "http.",
+    "bridge.metrics."
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3250"
+  },
+  "KafkaBridge:spec.consumer.config": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.",
+      "bootstrap.servers",
+      "group.id",
+      "sasl.",
+      "security."
+     ],
+     "line": 3352,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.endpoint.identification.algorithm",
+      "ssl.cipher.suites",
+      "ssl.protocol",
+      "ssl.enabled.protocols"
+     ],
+     "line": 3352,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.consumer.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "ssl.endpoint.identification.algorithm",
+    "ssl.cipher.suites",
+    "ssl.protocol",
+    "ssl.enabled.protocols"
+   ],
+   "forbidden_keys": [],
+   "forbidden_prefixes": [
+    "ssl.",
+    "bootstrap.servers",
+    "group.id",
+    "sasl.",
+    "security."
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3352"
+  },
+  "KafkaBridge:spec.http.tls.config": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl."
+     ],
+     "line": 3294,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.enabled.cipher.suites",
+      "ssl.enabled.protocols"
+     ],
+     "line": 3294,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.http.tls.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "ssl.enabled.cipher.suites",
+    "ssl.enabled.protocols"
+   ],
+   "forbidden_keys": [],
+   "forbidden_prefixes": [
+    "ssl."
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3294"
+  },
+  "KafkaBridge:spec.producer.config": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.",
+      "bootstrap.servers",
+      "sasl.",
+      "security."
+     ],
+     "line": 3376,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.endpoint.identification.algorithm",
+      "ssl.cipher.suites",
+      "ssl.protocol",
+      "ssl.enabled.protocols"
+     ],
+     "line": 3376,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.producer.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "ssl.endpoint.identification.algorithm",
+    "ssl.cipher.suites",
+    "ssl.protocol",
+    "ssl.enabled.protocols"
+   ],
+   "forbidden_keys": [],
+   "forbidden_prefixes": [
+    "ssl.",
+    "bootstrap.servers",
+    "sasl.",
+    "security."
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3376"
+  },
+  "KafkaConnect": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "group.id",
+      "config.storage.topic",
+      "offset.storage.topic",
+      "status.storage.topic",
+      "ssl.",
+      "sasl.",
+      "security.",
+      "listeners",
+      "plugin.path",
+      "rest.",
+      "bootstrap.servers",
+      "consumer.interceptor.classes",
+      "producer.interceptor.classes",
+      "prometheus.metrics.reporter."
+     ],
+     "line": 2088,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.endpoint.identification.algorithm",
+      "ssl.cipher.suites",
+      "ssl.protocol",
+      "ssl.enabled.protocols",
+      "rest.extension.classes"
+     ],
+     "line": 2088,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "ssl.endpoint.identification.algorithm",
+    "ssl.cipher.suites",
+    "ssl.protocol",
+    "ssl.enabled.protocols",
+    "rest.extension.classes"
+   ],
+   "forbidden_keys": [],
+   "forbidden_prefixes": [
+    "group.id",
+    "config.storage.topic",
+    "offset.storage.topic",
+    "status.storage.topic",
+    "ssl.",
+    "sasl.",
+    "security.",
+    "listeners",
+    "plugin.path",
+    "rest.",
+    "bootstrap.servers",
+    "consumer.interceptor.classes",
+    "producer.interceptor.classes",
+    "prometheus.metrics.reporter."
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:2088"
+  },
+  "KafkaConnector": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "name",
+      "connector.class",
+      "tasks.max",
+      "connector.plugin.version"
+     ],
+     "line": 3478,
+     "role": "forbidden_keys"
+    }
+   ],
+   "config_path": "spec.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [],
+   "forbidden_keys": [
+    "name",
+    "connector.class",
+    "tasks.max",
+    "connector.plugin.version"
+   ],
+   "forbidden_prefixes": [],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3478"
+  },
+  "KafkaMirrorMaker2": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "group.id",
+      "config.storage.topic",
+      "offset.storage.topic",
+      "status.storage.topic",
+      "ssl.",
+      "sasl.",
+      "security.",
+      "listeners",
+      "plugin.path",
+      "rest.",
+      "bootstrap.servers",
+      "consumer.interceptor.classes",
+      "producer.interceptor.classes"
+     ],
+     "line": 3707,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.endpoint.identification.algorithm",
+      "ssl.cipher.suites",
+      "ssl.protocol",
+      "ssl.enabled.protocols",
+      "rest.extension.classes"
+     ],
+     "line": 3707,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.target.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "ssl.endpoint.identification.algorithm",
+    "ssl.cipher.suites",
+    "ssl.protocol",
+    "ssl.enabled.protocols",
+    "rest.extension.classes"
+   ],
+   "forbidden_keys": [],
+   "forbidden_prefixes": [
+    "group.id",
+    "config.storage.topic",
+    "offset.storage.topic",
+    "status.storage.topic",
+    "ssl.",
+    "sasl.",
+    "security.",
+    "listeners",
+    "plugin.path",
+    "rest.",
+    "bootstrap.servers",
+    "consumer.interceptor.classes",
+    "producer.interceptor.classes"
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3707"
+  },
+  "KafkaMirrorMaker2:spec.mirrors[].checkpointConnector.config": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "name",
+      "connector.class",
+      "tasks.max",
+      "connector.plugin.version"
+     ],
+     "line": 3792,
+     "role": "forbidden_keys"
+    }
+   ],
+   "config_path": "spec.mirrors[].checkpointConnector.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [],
+   "forbidden_keys": [
+    "name",
+    "connector.class",
+    "tasks.max",
+    "connector.plugin.version"
+   ],
+   "forbidden_prefixes": [],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3792"
+  },
+  "KafkaMirrorMaker2:spec.mirrors[].source.config": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "group.id",
+      "config.storage.topic",
+      "offset.storage.topic",
+      "status.storage.topic",
+      "ssl.",
+      "sasl.",
+      "security.",
+      "listeners",
+      "plugin.path",
+      "rest.",
+      "bootstrap.servers",
+      "consumer.interceptor.classes",
+      "producer.interceptor.classes"
+     ],
+     "line": 3772,
+     "role": "forbidden_prefixes"
+    },
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "ssl.endpoint.identification.algorithm",
+      "ssl.cipher.suites",
+      "ssl.protocol",
+      "ssl.enabled.protocols",
+      "rest.extension.classes"
+     ],
+     "line": 3772,
+     "role": "exceptions"
+    }
+   ],
+   "config_path": "spec.mirrors[].source.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [
+    "ssl.endpoint.identification.algorithm",
+    "ssl.cipher.suites",
+    "ssl.protocol",
+    "ssl.enabled.protocols",
+    "rest.extension.classes"
+   ],
+   "forbidden_keys": [],
+   "forbidden_prefixes": [
+    "group.id",
+    "config.storage.topic",
+    "offset.storage.topic",
+    "status.storage.topic",
+    "ssl.",
+    "sasl.",
+    "security.",
+    "listeners",
+    "plugin.path",
+    "rest.",
+    "bootstrap.servers",
+    "consumer.interceptor.classes",
+    "producer.interceptor.classes"
+   ],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3772"
+  },
+  "KafkaMirrorMaker2:spec.mirrors[].sourceConnector.config": {
+   "anchors": [
+    {
+     "file": "raw/strimzi/documentation/modules/appendix_crds.adoc",
+     "items": [
+      "name",
+      "connector.class",
+      "tasks.max",
+      "connector.plugin.version"
+     ],
+     "line": 3792,
+     "role": "forbidden_keys"
+    }
+   ],
+   "config_path": "spec.mirrors[].sourceConnector.config",
+   "exception_globs": [],
+   "exception_note": "an exception equal to a key allows exactly that key; one ending in '.' allows every key with that prefix; exception_globs use '*' for one listener name",
+   "exceptions": [],
+   "forbidden_keys": [
+    "name",
+    "connector.class",
+    "tasks.max",
+    "connector.plugin.version"
+   ],
+   "forbidden_prefixes": [],
+   "source": "raw/strimzi/documentation/modules/appendix_crds.adoc:3792"
+  }
+ },
+ "schema": 1
+}

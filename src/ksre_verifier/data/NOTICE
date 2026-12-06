@@ -1,0 +1,12 @@
+Catalogues and schemas under this directory are redistributed so the verifier can run offline.
+
+- catalogues/kafka_config.json, kafka_config_history.json, kafka_cli.json and strimzi_forbidden.json
+  are build products of https://github.com/aywengo/kafka-sre-llm at commit
+  0a8c27cc5e292b90518cb3205701a85a44b2944c (Apache-2.0).
+- schemas/Kafka*.json and Application.argoproj.io.json are OpenAPI views of the Strimzi and Argo CD
+  CRDs, with description and example text removed.
+- schemas/kubernetes-openapi.json is a stripped subset of the Kubernetes OpenAPI document
+  (Apache-2.0).
+- commands/kubectl.json and commands/helm.json are flag grammars generated from client help text.
+
+The service never runs the exporter and never contacts those upstreams at evaluation time.

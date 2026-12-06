@@ -23,7 +23,7 @@ def walk(node: Any) -> Iterator[dict[str, Any]]:
             yield from walk(value)
 
 
-@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics"])
+@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"])
 @pytest.mark.parametrize("kind", ["input", "output"])
 def test_schemas_are_self_contained_draft_2020_12(tool, kind):
     schema = load_schema(tool, kind)
@@ -32,10 +32,10 @@ def test_schemas_are_self_contained_draft_2020_12(tool, kind):
     for node in walk(schema):
         if "$ref" in node:
             assert node["$ref"].startswith("#/"), "no external references"
-    assert len(SCHEMA_FILES) == 4
+    assert len(SCHEMA_FILES) == 10
 
 
-@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics"])
+@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"])
 def test_output_schemas_are_closed(tool):
     schema = load_schema(tool, "output")
     objects = [n for n in walk(schema) if n.get("type") == "object" and "properties" in n]
@@ -49,7 +49,7 @@ def test_output_schemas_are_closed(tool):
     assert not {"verdict", "violations", "redirect", "quarantine", "claim_evidence_status", "explanation"} & set(schema["properties"])
 
 
-@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics"])
+@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"])
 def test_result_schema_is_the_installed_ontology_schema_narrowed(tool):
     """The inlined result schema cannot drift: its definitions equal the installed ontology schema's."""
     from ksre import schemas as ksre_schemas
@@ -69,18 +69,30 @@ def test_result_schema_is_the_installed_ontology_schema_narrowed(tool):
 
 
 def test_unverified_is_never_a_verdict():
-    for tool in ("check_action", "plan_diagnostics"):
+    for tool in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"):
         verdict = load_schema(tool, "output")["$defs"]["verdict_payload"]["allOf"][0]["$defs"]["verdict"]["enum"]
         assert "unverified" not in verdict
 
 
-@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics"])
+@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"])
 def test_result_schema_rejects_claims_judge_and_unknown_members(tool):
     from fixture_support import base_args
     from ksre_verifier.schemas import output_validator
 
-    env = Verifier().evaluate("check_action" if tool == "check_action" else "plan_diagnostics",
-                              base_args() if tool == "check_action" else {"api_version": "1", "symptom": "ksre:symptom/urp-spike"})
+    if tool == "check_action":
+        request = base_args()
+    elif tool == "plan_diagnostics":
+        request = {"api_version": "1", "symptom": "ksre:symptom/urp-spike"}
+    elif tool == "check_config":
+        request = {"api_version": "1", "scope": "topic", "config": {"retention.ms": "86400000"}, "context": {"kraft_mode": "kraft"}}
+    elif tool == "check_manifest":
+        request = {"api_version": "1", "mutation": "gitops-commit", "manifest": {
+            "apiVersion": "kafka.strimzi.io/v1", "kind": "KafkaTopic",
+            "spec": {"topicName": "events", "partitions": 3, "replicas": 3},
+        }}
+    else:
+        request = {"api_version": "1", "command": "kubectl get pods"}
+    env = Verifier().evaluate(tool, request)
     validator = output_validator(tool)
     assert validator.is_valid(env)
     for key, value in (("claims", []), ("judge", {"action": "annotate"}), ("extra", 1)):
@@ -105,7 +117,7 @@ def test_input_schemas_are_closed_where_the_contract_says_so():
 
 
 def test_no_format_keyword_is_relied_upon():
-    for tool in ("check_action", "plan_diagnostics"):
+    for tool in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"):
         for kind in ("input", "output"):
             assert all("format" not in n for n in walk(load_schema(tool, kind)) if "properties" not in n)
 
@@ -126,7 +138,9 @@ def test_names_are_strict_including_trailing_newlines(bad):
 
 def test_tool_descriptors():
     tools = Verifier().tools()
-    assert [t["name"] for t in tools] == ["check_action", "plan_diagnostics"]
+    assert [t["name"] for t in tools] == [
+        "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command",
+    ]
     for tool in tools:
         assert set(tool) == {"name", "description", "inputSchema", "outputSchema"}
         text = tool["description"].lower()

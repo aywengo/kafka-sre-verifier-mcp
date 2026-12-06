@@ -36,7 +36,7 @@ this exact file against either transport; a runner in any language needs only th
 ```
 
 - `tool` is the MCP tool name. The HTTP route is `/v1/` plus the tool name with `_` replaced by
-  `-` (`check_action` is `POST /v1/check-action`). A case whose tool is not one of the two tools
+  `-` (`check_action` is `POST /v1/check-action`). A case whose tool is not one of the service tools
   (for example `check_everything`) expects the unknown-tool envelope, whose `tool` is `unknown`.
 - A request carries `api_version` and, for `check_action`, an optional `gate_context`
   (`"tool-execution"` by default, or `"proposal"`). `plan_diagnostics` is always a proposal.
@@ -75,9 +75,9 @@ the file is generated.
 
 ## Stable-id rule
 
-A case id (`KSV1-<group>-<number>`, group `CA`, `FC`, `SEC` or `PD`) is stable forever: never
-renumber, never reuse. New cases get new ids. Retired ids are never reused; `KSV1-FC-021` is
-retired. Ids are unique and match `^KSV1-(CA|FC|SEC|PD)-[0-9]{3}$`.
+A case id (`KSV1-<group>-<number>`, group `CA`, `FC`, `SEC`, `PD`, `CC`, `MF` or `CM`) is stable
+forever: never renumber, never reuse. New cases get new ids. Retired ids are never reused;
+`KSV1-FC-021` is retired. Ids are unique and match `^KSV1-(CA|FC|SEC|PD|CC|MF|CM)-[0-9]{3}$`.
 
 ## Synthetic secret markers
 

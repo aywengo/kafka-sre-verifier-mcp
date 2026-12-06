@@ -50,6 +50,20 @@ MESSAGES: dict[str, str] = {
     "missing-precondition": "An action precondition cannot be verified from the supplied evidence.",
     "unknown-symptom": "The symptom is not a symptom of the pinned causal model.",
     "human-approval-required": "The action requires human approval, which this service cannot verify.",
+    "invented-config-key": "The configuration key is not in the pinned catalogue for this scope.",
+    "invented-flag": "The flag is not in the pinned command grammar.",
+    "invented-command": "The command is not in the pinned command grammar.",
+    "invalid-config-value": "The configuration value is not valid for the pinned catalogue.",
+    "catalogue-not-covered": "The key is outside the pinned catalogue for this scope.",
+    "config-version-mismatch": "The configuration key is not defined for the requested Kafka version.",
+    "strimzi-forbidden-key": "The key is forbidden in this Strimzi resource.",
+    "invalid-manifest-field": "The manifest field is not valid for the pinned schema.",
+    "timestamp-offset-required": "The timestamp flag requires an explicit RFC 3339 offset.",
+    "server-dry-run": "Server dry-run is not available to this offline verifier.",
+    "live-mutation-not-canonical": "A live mutation is not the canonical change path for this resource.",
+    "config-indeterminate": "The pinned configuration rule cannot be evaluated from the supplied inputs.",
+    "missing-subcommand": "The command does not name a subcommand.",
+    "missing-flag-value": "A flag that takes a value was given none.",
 }
 
 #: Verifier rule names of the fail-closed outcomes (these use the helper's own message).
@@ -59,6 +73,9 @@ FAIL_CLOSED_RULES = (
     "bundle-digest-mismatch",
     "evaluation-timeout",
     "evaluation-error",
+    "unknown-kafka-version",
+    "unknown-command-version",
+    "unknown-manifest-schema",
 )
 
 RULE_NAMES = frozenset(MESSAGES) | frozenset(FAIL_CLOSED_RULES)

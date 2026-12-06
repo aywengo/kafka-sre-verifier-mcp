@@ -292,9 +292,13 @@ def test_canonical_json():
 def test_routes():
     assert core.http_route_for("check_action") == "/v1/check-action"
     assert core.http_route_for("plan_diagnostics") == "/v1/plan-diagnostics"
+    assert core.http_route_for("check_config") == "/v1/check-config"
+    assert core.http_route_for("check_manifest") == "/v1/check-manifest"
+    assert core.http_route_for("check_command") == "/v1/check-command"
     assert core.tool_for_route("/v1/check-action") == "check_action"
     assert core.tool_for_route("/v1/plan-diagnostics") == "plan_diagnostics"
+    assert core.tool_for_route("/v1/check-config") == "check_config"
     for route in ("/v1/check_action", "/v1/", "", "/v1/check-action/", "/v1/CHECK-ACTION", MARKERS[7]):
         assert core.tool_for_route(route) is None
     with pytest.raises(KeyError):
-        core.http_route_for("check_config")
+        core.http_route_for("lookup_fact_frames")

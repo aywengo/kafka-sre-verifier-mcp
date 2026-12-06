@@ -30,21 +30,24 @@ def test_every_plan_case_is_deterministic(verifier):
 
 
 def test_no_case_is_unevaluated():
-    assert len(SUITE["cases"]) == 163
+    assert len(SUITE["cases"]) == 219
 
 
 def test_no_envelope_of_the_suite_is_escalate_and_unverified_is_never_a_verdict(verifier):
-    """This service never emits ``escalate`` (no violation category exists for it); ``unverified`` is a claim status."""
+    """``check_action`` and ``plan_diagnostics`` never emit ``escalate``. ``unverified`` is a claim status."""
     now = datetime.now(timezone.utc)
     seen = set()
     for case in SUITE["cases"]:
         env = verifier.evaluate(case["tool"], expand(case["arguments"], now))
         result = env["result"]
         seen.add(result["verdict"])
-        assert result["verdict"] != "escalate" and result["deterministic_verdict"] != "escalate"
+        if case["tool"] in ("check_action", "plan_diagnostics"):
+            assert result["verdict"] != "escalate" and result["deterministic_verdict"] != "escalate"
+        elif result["verdict"] == "escalate":
+            assert result["claim_status"] == "cited" and result["violations"]
         assert result["verdict"] != "unverified" and result["deterministic_verdict"] != "unverified"
         assert env["details"].get("requires_human_approval", False) is False
-    assert seen == {"pass", "repair", "block"}
+    assert {"pass", "repair", "block"} <= seen <= {"pass", "repair", "block", "escalate"}
 
 
 def test_the_realigned_digest_cases(verifier):

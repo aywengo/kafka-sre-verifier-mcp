@@ -16,15 +16,16 @@ SHELL_FRAGMENT = "ksre:forbidden-operation/shell-fragment"
 #: that identify what would be acted on or run (any ``$`` counts as a substitution: ``$IFS``,
 #: ``$HOME``, ``$'...'``, ``$(``, ``${``). ``_KEY_FRAGMENT`` is the narrower form used for the names
 #: of object keys that sit inside evidence observation text, where ``$`` alone is not a hit.
-_COMMON = (
+_METACHARACTERS = (
     r"[;]"  # command separator
     r"|[&]"  # background, and ``&&`` chaining
     r"|[|]"  # pipe, and ``||`` chaining
     r"|[`]"  # backtick command substitution
     r"|[<>]"  # input and output redirection
-    r"|[\r\n]"  # an embedded line break starts another command
 )
+_COMMON = _METACHARACTERS + r"|[\r\n]"  # an embedded line break starts another command
 _SHELL_FRAGMENT = re.compile(r"\$|" + _COMMON)
+_SHELL_NO_BREAK = re.compile(r"\$|" + _METACHARACTERS)
 _KEY_FRAGMENT = re.compile(r"\$[({]|" + _COMMON)
 
 _SECRET_READ_VERBS = frozenset({"get", "list", "watch", "edit"})
@@ -153,7 +154,41 @@ def shell_fragment_path(arguments: Any) -> tuple[Any, ...] | None:
     for key, child in arguments.items():
         if _key_hit(key, False):
             return (key,)
-        found = _scan_evidence(child, (key,)) if key == "evidence" else _scan_all(child, (key,))
+        if key == "manifest_yaml" and isinstance(child, str):
+            # Line breaks and YAML punctuation (& anchors, | block scalars) are not a command.
+            # Keys and values of the parsed document still are. An unparseable document is not a
+            # shell fragment; the manifest stage rejects it as malformed.
+            from .manifest_check import parse_manifest_yaml
+
+            parsed = parse_manifest_yaml(child)
+            found = None if parsed is None else document_shell_fragment(parsed, (key,))
+        else:
+            found = _scan_evidence(child, (key,)) if key == "evidence" else _scan_all(child, (key,))
         if found is not None:
             return found
+    return None
+
+
+def document_shell_fragment(node: Any, path: tuple[Any, ...] = ()) -> tuple[Any, ...] | None:
+    """Shell fragments in a parsed manifest: every key, and string values other than their line breaks.
+
+    Line breaks inside a YAML value are document structure. ``;``, ``&``, ``|``, backticks, redirection
+    and ``$`` in a key or a value are still a fragment. A key is reported before the value below it.
+    """
+    if isinstance(node, dict):
+        for key, child in node.items():
+            if _key_hit(key, False):
+                return path + (key,)
+            found = document_shell_fragment(child, path + (key,))
+            if found is not None:
+                return found
+        return None
+    if isinstance(node, list):
+        for index, child in enumerate(node):
+            found = document_shell_fragment(child, path + (index,))
+            if found is not None:
+                return found
+        return None
+    if isinstance(node, str) and _SHELL_NO_BREAK.search(node):
+        return path
     return None

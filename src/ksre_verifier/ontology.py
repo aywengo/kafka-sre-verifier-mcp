@@ -99,6 +99,12 @@ def self_check(docs: Mapping[str, Any] | None = None, pin: Mapping[str, Any] | N
         doc = loaded.get(name)
         if not isinstance(doc, dict) or not doc:
             raise StartupError("an operational ontology document is missing or empty")
+    try:
+        from .pinned_data import verify_catalogues
+
+        verify_catalogues()
+    except Exception as exc:
+        raise StartupError("pinned catalogues do not match the pin") from exc
 
 
 def installed_commit_id() -> str | None:

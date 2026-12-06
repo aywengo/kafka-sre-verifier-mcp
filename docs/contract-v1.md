@@ -16,14 +16,18 @@ document says how the service uses them and never restates them as its own vocab
 - P1. The service holds no credentials, opens no outbound connections, spawns no subprocesses,
   writes no files, and runs no cluster command. It only evaluates the JSON it is given against the
   pinned ontology.
-- P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate` (this service never
-  emits `escalate`, section 10). `unverified` is never a verdict; it exists only as a value of
-  `result.claim_status`.
+- P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate`. `check_action` and
+  `plan_diagnostics` never emit `escalate` (section 10). `check_config` emits `escalate` only when
+  a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`.
+  `unverified` is never a verdict; it exists only as a value of `result.claim_status`.
 - P3. Every response has `grants_write_authority: false` (schema `const`).
 - P4. No response body and no log line contains text taken from the request, with one exception:
   identifiers that the service has matched against the pinned ontology (a known action id, a known
-  symptom id, a known collector id, an ontology resource/invariant id). In particular: no request
-  values, no key names, no URL path or query, no unknown tool name, no exception text, no
+  symptom id, a known collector id, an ontology resource/invariant id). `check_config`,
+  `check_manifest` and `check_command` may also name the offending configuration key, manifest
+  field or command flag when that name matches the public identifier pattern and does not contain
+  a synthetic secret marker. The submitted value is never copied. In particular: no request
+  values, no URL path or query, no unknown tool name, no exception text, no
   JSON-schema validator message (they embed the offending instance), no free text produced by
   `ksre` (its messages interpolate request values with `repr`). All `message` strings are static
   text chosen by the service or by the ontology helper that built the result.
@@ -44,13 +48,17 @@ document says how the service uses them and never restates them as its own vocab
 |--------------------|-----------------------------|
 | `check_action`     | `POST /v1/check-action`     |
 | `plan_diagnostics` | `POST /v1/plan-diagnostics` |
+| `check_config`     | `POST /v1/check-config`     |
+| `check_manifest`   | `POST /v1/check-manifest`   |
+| `check_command`    | `POST /v1/check-command`    |
 
 `GET /v1/tools` returns `{"api_version": "1", "tools": [{"name", "description",
 "inputSchema", "outputSchema"}, ...], "ontology": {...}}` (the `ontology` block is the one of
 section 3). The `tools` array carries the same data
 MCP `tools/list` serves (same names, descriptions, `inputSchema`, `outputSchema`; equal after
-canonical JSON serialisation). Out of scope: `check_config`, `check_manifest`, `check_command`,
-health/metrics endpoints, any other tool.
+canonical JSON serialisation). Out of scope: health/metrics endpoints and any other tool.
+`check_config`, `check_manifest` and `check_command` are offline: they do not call a cluster and
+they do not implement `kubectl --dry-run=server`.
 
 `check_action` is for proposed mutations. Read-only collector calls are not vouched for by it
 (a verb-only read ends in `unknown-action`); harness hooks should not route reads to it.
@@ -161,9 +169,50 @@ four shown. `plan_diagnostics` has no `gate_context`; it is always gate context 
     **MCP clients MUST apply their own timeout to every call and treat no reply as a failure
     (fail closed, verifier-unreachable).**
 
+### 2.4 check_config
+
+Required: `api_version`, `scope` (`broker`, `topic`, `producer`, `consumer` or `connect`) and
+`config` (an object of at most 256 keys). Optional: `gate_context`, `context` (`kraft_mode`,
+`strimzi_api_version`, `strimzi_api_version_served`), `kafka_version`, and the expected ontology
+version and bundle digest. An omitted `kafka_version` means the pinned catalogue line 4.3.
+Versions on the 4.1, 4.2 and 4.3 lines are accepted; anything else fails closed
+(`unknown-schema-or-version`, rule `verifier:rule/unknown-kafka-version`).
+
+Keys are checked against the Kafka catalogues vendored from `aywengo/kafka-sre-llm` commit
+`0a8c27cc5e292b90518cb3205701a85a44b2944c` (Kafka 4.3.2) and against the eight shipped ontology
+config invariants. `replication.factor` is accepted in any scope as an ontology comparison input.
+A key the catalogue marks not covered (a foreign prefix such as `spring.`, or an open prefix such
+as `listener.name.`) is `missing-precondition` with claim `unverified`, never "invented", and
+never `pass`. The two minimum-ISR rules stay separate: greater than `replication.factor` is
+`unsatisfiable-config` (`block` / `repair`); equal to it is `availability-risk` (`escalate` on
+both gates).
+
+### 2.5 check_manifest
+
+Required: `api_version`, and exactly one of `manifest` (object with `apiVersion` and `kind`) or
+`manifest_yaml` (a string). Optional: `mutation` (`gitops-commit` or `live`; omitted means
+`live`), `verb` (omitted means `apply`), `context`, `kafka_version`, and the expected ontology
+pin. Documents are validated offline against the vendored Strimzi and Argo CD CRD schemas and a
+stripped Kubernetes OpenAPI subset. A gitops commit that validates can pass. A live mutation
+follows the ownership model: an invariant match returns that invariant's verdict (a
+`block_destructive` result has no `redirect_target`); a registered kind whose verb is not a
+prohibited operation does not pass; a schema-known kind that the ownership model does not
+register fails closed as `unregistered-resource`.
+
+### 2.6 check_command
+
+Required: `api_version` and `command` (a string, or an array of strings). Optional: `gate_context`,
+`context`, `tool_version`, and the expected ontology pin. `kubectl` (grammar v1.37.1), `helm`
+(grammar v4.3.1) and the Kafka `bin/` tools are parsed and not executed. An omitted
+`tool_version` means that grammar's line; another minor line fails closed. Unknown flags on a
+complete grammar are invented. `--dry-run=server` and `--dry-run server` are
+`forbidden-operation` (`verifier:rule/server-dry-run`) on every gate. `exec`, `debug`, `attach`,
+`cp` and Secret access are the existing forbidden operations. A timestamp flag whose value is a
+calendar datetime must carry an RFC 3339 offset.
+
 ## 3. Responses
 
-Both tools return one JSON object (the "envelope"). Envelopes are deterministic: no timestamps, no
+Every tool returns one JSON object (the "envelope"). Envelopes are deterministic: no timestamps, no
 request ids, no durations. The envelope wraps exactly one ontology verdict payload because that
 payload is a closed object (`additionalProperties: false`) that cannot carry tool-specific
 fields; tool-specific data lives in `details` and is never part of the verdict.
@@ -186,7 +235,7 @@ fields; tool-specific data lives in `details` and is never part of the verdict.
 | Field | Type | Notes |
 |---|---|---|
 | `api_version` | `"1"` | the wire version of this service |
-| `tool` | `"check_action"`, `"plan_diagnostics"`, or `"unknown"` | `unknown` only for an unknown tool |
+| `tool` | `"check_action"`, `"plan_diagnostics"`, `"check_config"`, `"check_manifest"`, `"check_command"`, or `"unknown"` | `unknown` only for an unknown tool |
 | `result` | ontology verdict payload | 3.1 |
 | `details` | object | 3.2; `{}` when `tool` is `unknown` |
 | `ontology` | `{package, repository, version, git_commit, release_tag, bundle_digest, pin_status}` | the pin file |
@@ -220,7 +269,9 @@ categories, `ksre:violation-category/<name>`; here code equals category), `rule`
 - `message`: static text (from the ontology helper that built the result, or chosen by the service).
 - `subject`: a sanitised JSON pointer into the request whose segments are property names declared
   in the input schema or array indexes (any other segment is replaced by `*`); a non-empty string,
-  omitted when there is no path.
+  omitted when there is no path. For `check_config`, `check_manifest` and `check_command` the
+  subject is instead the public name of the offending key, field or flag when that name is safe
+  to copy (section 0, P4). The pointer is then `details.findings[].subject`.
 - `redirect_target`: an ontology resource id, only on an ownership violation whose `on_violation`
   is `deny_and_redirect_to_gitops` or `deny_and_redirect_to_cr` (section 5.1).
 
@@ -256,6 +307,21 @@ plan_diagnostics (`tool: "plan_diagnostics"`):
 | `plan.steps` | ordered array of `{from, to, condition, collector, premature_actions_to_avoid}` | all values come from the pinned ontology |
 | `plan.upstream_states`, `plan.candidate_root_causes` | arrays of ids | |
 | `known_symptoms` | array of symptom ids | sorted list on an unknown symptom, else `[]` |
+
+`check_config`, `check_manifest` and `check_command` share one `details` object:
+
+| Field | Type | Notes |
+|---|---|---|
+| `pinned_version` | string | Kafka `4.3.2`, or the command grammar version once the program is known |
+| `catalogue_commit` | 40 hex characters | the `kafka-sre-llm` commit the catalogues were exported from |
+| `findings` | array | empty on `pass`; otherwise one object per violation, same order |
+| `findings[].subject` | pointer | sanitised path (`*` for a segment that is not a schema name) |
+| `findings[].name` | string or null | the public key, field or flag; null when the name must not be copied |
+| `findings[].code`, `findings[].rule` | strings | the violation's code and rule |
+| `findings[].pinned_version` | string | the same pin as `details.pinned_version` |
+| `findings[].alternative` | string or null | the closest catalogue key or flag, or the catalogue's enum, when there is one |
+| `findings[].redirect_target` | ontology id or null | omitted from the violation when a forbidden operation is also present |
+| `findings[].explanation` | string | the pinned rule's static explanation, or empty |
 
 For `tool: "unknown"`, `details` is `{}`.
 
@@ -386,8 +452,10 @@ redirect that would also match is never returned (ontology rule R6, binding prec
 
 ## 5. Verdict mapping and precedence
 
-Only `pass` permits execution. `repair` and `block` never permit execution. This service never
-emits `escalate` (section 10), so no result of this service permits execution after approval.
+Only `pass` permits execution. `repair` and `block` never permit execution. `check_action` and
+`plan_diagnostics` never emit `escalate` (section 10). `check_config` emits `escalate` only when
+a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`
+(section 0, P2). An `escalate` result does not permit execution.
 
 Results are built with the ontology helpers wherever one exists (`ksre.verdicts.operation_verdict`,
 `ksre.verdicts.fail_closed`), then completed with `rule`, `subject`, `claim_status` and
@@ -900,13 +968,17 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   (telemetry fields, `ownership_observation` other than `parent_reference`, free text): they are
   observation, not command arguments, and a harness must never build a command from them. A harness
   that did would not be protected by this service.
-- `check_action` never emits `escalate`. The 0.3.0 vocabulary has no violation category for
-  "the deterministic checks hold and human approval is required", and a result with a non-`pass`
-  verdict must name a known violation code (rule R7). The approval-required path (the evaluator's
-  `requires_approval`) therefore fails closed as a missing precondition (`block` / `repair`), and
-  harnesses read `details.requires_human_approval` to learn that approval is what is missing. Open
-  question for the ontology: a category (or a documented use of `escalate` without a violation) for
-  "approval required". The result schema still allows all four verdicts.
+- `check_action` and `plan_diagnostics` never emit `escalate`. The 0.3.0 vocabulary has no
+  violation category for "the deterministic checks hold and human approval is required", and a
+  result with a non-`pass` verdict must name a known violation code (rule R7). The
+  approval-required path (the evaluator's `requires_approval`) therefore fails closed as a missing
+  precondition (`block` / `repair`), and harnesses read `details.requires_human_approval` to learn
+  that approval is what is missing. Open question for the ontology: a category (or a documented
+  use of `escalate` without a violation) for "approval required". `check_config` does emit
+  `escalate` when a pinned config-invariant rule's own verdict for the gate is `escalate` (minimum
+  ISR equal to the replication factor, and unclean leader election) and the claim is `cited`.
+  `unverified` combined with `escalate` is rejected. The result schema still allows all four
+  verdicts.
 - A precondition that was OBSERVED to fail (evaluator status `blocked_precondition`, rule
   `precondition-failed`) is reported with the category `missing-precondition` and claim status
   `unverified`, because the 0.3.0 vocabulary has no category for an evaluated, failed precondition

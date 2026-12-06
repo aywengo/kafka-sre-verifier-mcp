@@ -88,7 +88,9 @@ def assert_envelope_sane(env: dict[str, Any], tool: str | None = None) -> None:
     assert verdicts.check_payload(result, expected_digest=digest).ok
     assert verdicts.resolve_reply(result, result["gate_context"], expected_digest=digest) == result
     assert result["verdict"] == result["deterministic_verdict"]
-    assert result["verdict"] in ("pass", "repair", "block")  # never "unverified", never escalate from this service
+    assert result["verdict"] in ("pass", "repair", "block", "escalate")
+    if result["verdict"] == "escalate":
+        assert result["claim_status"] == "cited" and result["violations"]
     assert result["bundle_digest"] == digest
     assert result["contract_version"] == verdicts.contract_version()
     assert "claims" not in result and "judge" not in result
@@ -122,7 +124,7 @@ def assert_case_expectations(env: dict[str, Any], case: dict[str, Any], argument
     expect = case["expect"]
     assert set(expect) <= KNOWN_EXPECT_KEYS, "the runner must handle every expect key"
     assert REQUIRED_EXPECT_KEYS <= set(expect)
-    known_tool = case["tool"] in ("check_action", "plan_diagnostics")
+    known_tool = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command")
     if case["tool"] == "check_action":
         assert "redirect_target" in expect
     assert_envelope_sane(env, case["tool"] if known_tool else "unknown")
