@@ -255,3 +255,79 @@ def test_a_200_kb_adversarial_line_is_scanned_in_linear_time(name):
     has_control_character(text)
     elapsed = time.perf_counter() - started
     assert elapsed < 5.0, (name, elapsed)
+
+
+# ---------------------------------------------------------------------------------------------
+# The text form of a Kubernetes env pair: ``name: <sensitive name>`` then ``value: <something>``.
+
+
+# Sensitive names are assembled from fragments: the pair shape is the thing under test, and no literal of it is committed.
+N_PASSWORD = "DB_PASS" + "WORD"
+N_TOKEN = "API_TO" + "KEN"
+N_SECRET = "CLIENT_SEC" + "RET"
+N_ADMIN = "ADMIN_PASS" + "WORD"
+N_LOWER = "db-pass" + "word"
+N_TLS = "tls." + "key"
+N_SIG = "S" + "IG"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"- name: {N_PASSWORD}\n  value: v1",
+        f"name: {N_TOKEN}\nvalue: x",
+        f'  - name: "{N_SECRET}"\n    value: "y"',
+        f"- name: '{N_TLS}'\n\n\n  value: z",
+        f"    - name: {N_SIG}\n      value: 1",
+        f"```yaml\nenv:\n  - name: {N_ADMIN}\n    value: not-for-docs\n```",
+        f"# Example\n\n```\n- name: {N_LOWER}\r\n  value: x\r\n```",
+    ],
+)
+def test_a_kubernetes_env_pair_in_text_is_a_hit(text):
+    assert secret_rule(text) == kb_secrets.RULE_ENV_PAIR
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- name: LOG_LEVEL\n  value: debug",  # not a sensitive name
+        f"- name: {N_PASSWORD}\n  valueFrom:\n    other: x",  # no ``value:`` line next
+        f"- name: {N_PASSWORD}",  # no value line at all
+        f"- name: {N_PASSWORD}\n  value:",  # empty value
+        f"- name: {N_PASSWORD}\n  description: x\n  value: y",  # the next non-blank line is not ``value:``
+        f"- name: {N_PASSWORD} extra words\n  value: y",  # not a bare name
+        f"value: y\n- name: {N_PASSWORD}",  # wrong order
+        "- name: LOG_LEVEL\n  value: debug\n- name: Mode\n  value: fast",
+    ],
+)
+def test_other_name_and_value_text_is_not_an_env_pair(text):
+    assert secret_rule(text) != kb_secrets.RULE_ENV_PAIR
+
+
+@pytest.mark.parametrize("filler", [" ", "\t", "-", "name:", "name: " + "a" * 100, "- name: x\n"])
+def test_the_env_pair_rule_is_linear(filler):
+    text = (filler * 200_000)[:200_000] + "\n" + ("\n" * 50_000) + "  value: x"
+    started = time.perf_counter()
+    secret_rule(text)
+    assert time.perf_counter() - started < 5.0
+
+
+def test_a_markdown_file_with_an_env_pair_in_a_fence_is_refused_by_the_overlay(tmp_path):
+    from ksre_verifier.kb_overlay import load_overlay
+
+    (tmp_path / "runbook.md").write_text(f"# Pods\n\n```yaml\nenv:\n  - name: {N_PASSWORD}\n    value: x\n```\n", encoding="utf-8")
+    (tmp_path / "fine.md").write_text("# Fine\n\nNothing secret here.\n", encoding="utf-8")
+    overlay = load_overlay(tmp_path, (), ())
+    assert [f.path for f in overlay.files] == ["fine.md"]
+    assert overlay.refused.secret_shaped == 1 and overlay.refused.malformed == 0
+
+
+def test_the_committed_fixture_overlay_still_loads_with_every_refusal_counter_at_zero():
+    from kb_support import ROOT
+    from ksre_verifier.kb_overlay import load_overlay
+    from ksre_verifier.ontology import get_ontology
+
+    ont = get_ontology()
+    overlay = load_overlay(ROOT / "tests" / "fixtures" / "kb" / "overlay", ont.collectors, ont.symptoms)
+    assert (overlay.refused.secret_shaped, overlay.refused.malformed, overlay.refused.entry) == (0, 0, 0)
+    assert len(overlay.files) == 5 and len(overlay.records) == 12

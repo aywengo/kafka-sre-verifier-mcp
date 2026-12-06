@@ -700,7 +700,21 @@ def test_a_secret_bearing_file_is_refused_whole(tmp_path, case):
     assert "sub" not in repr(overlay)  # a refused file contributes no path
 
 
-@pytest.mark.parametrize("case", sorted(c for c in SECRET_CASES if c.startswith(("rule-2", "escape"))))
+# The text form of the Kubernetes env pair (``name: <sensitive name>`` then ``value:``) is a text rule since the
+# follow-up of slice 3, so these cases are seen by both rules.
+ENV_PAIR_CASES = sorted(c for c in SECRET_CASES if "env-var-pair" in c)
+
+
+@pytest.mark.parametrize("case", ENV_PAIR_CASES)
+def test_the_env_var_pair_cases_are_caught_by_the_text_env_pair_rule(case):
+    from ksre_verifier.kb_secrets import RULE_ENV_PAIR, secret_rule
+
+    assert secret_rule(SECRET_CASES[case][1]) == RULE_ENV_PAIR
+
+
+@pytest.mark.parametrize(
+    "case", sorted(c for c in SECRET_CASES if c.startswith(("rule-2", "escape")) and c not in ENV_PAIR_CASES)
+)
 def test_the_rule_2_cases_are_invisible_to_the_text_rules(case):
     """These files are caught only because the parsed document (or the parsed strings) is scanned."""
     from ksre_verifier.kb_secrets import secret_rule
@@ -708,7 +722,9 @@ def test_the_rule_2_cases_are_invisible_to_the_text_rules(case):
     assert secret_rule(SECRET_CASES[case][1]) is None
 
 
-@pytest.mark.parametrize("case", sorted(c for c in SECRET_CASES if not c.startswith(("rule-2", "escape"))))
+@pytest.mark.parametrize(
+    "case", sorted(c for c in SECRET_CASES if not c.startswith(("rule-2", "escape")) and c not in ENV_PAIR_CASES)
+)
 def test_the_text_rule_cases_are_caught_by_the_text_rules(case):
     from ksre_verifier.kb_secrets import secret_rule
 
