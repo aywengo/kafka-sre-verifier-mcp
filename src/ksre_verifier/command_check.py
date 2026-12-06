@@ -101,9 +101,50 @@ def _take(
     return index + 1, [(name, attached, False)]
 
 
-def _secret_token(token: str) -> bool:
-    head = token.split("/", 1)[0].split(".", 1)[0]
-    return head.casefold() in _SECRET_HEADS
+_HELM_SECRET_PATHS = {
+    ("get", "values"),
+    ("get", "all"),
+    ("get", "manifest"),
+    ("get", "hooks"),
+    ("env",),
+}
+
+
+def _percent_decode(text: str) -> str:
+    """One pass of ``%HH`` decoding. The product code does not import ``urllib``."""
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        if text[index] == "%" and index + 2 < len(text):
+            pair = text[index + 1 : index + 3]
+            try:
+                out.append(chr(int(pair, 16)))
+            except ValueError:
+                out.append(text[index])
+                index += 1
+                continue
+            index += 3
+            continue
+        out.append(text[index])
+        index += 1
+    return "".join(out)
+
+
+def _secret_head(token: str) -> str | None:
+    """The ``secret`` or ``secrets`` head inside a resource token or a URL path, else ``None``.
+
+    Comma-separated kinds (``pods,secrets``) and a percent-encoded path segment are included.
+    """
+    decoded = _percent_decode(token).strip()
+    if not decoded:
+        return None
+    pieces = [decoded] if decoded.startswith("/") else decoded.split(",")
+    for piece in pieces:
+        for segment in piece.split("/"):
+            head = segment.split(".", 1)[0].strip()
+            if head.casefold() in _SECRET_HEADS:
+                return head.casefold()
+    return None
 
 
 def _close(token: str, pool: list[str] | tuple[str, ...], cutoff: float) -> str | None:
@@ -199,7 +240,7 @@ def _flag_findings(
                     )
                 )
             continue
-        if name == "--dry-run" and value == "server":
+        if name == "--dry-run" and isinstance(value, str) and value.strip().casefold() == "server":
             findings.append(
                 Finding(
                     code=FORBIDDEN,
@@ -245,13 +286,28 @@ def _flag_findings(
     return findings
 
 
-def _forbidden_hit(path: list[str], arguments: list[str]) -> tuple[str, str] | None:
+def _forbidden_hit(
+    program: str,
+    path: list[str],
+    arguments: list[str],
+    flags: list[tuple[str, str | None, bool]],
+) -> tuple[str, str] | None:
     for token in path:
         if token in _CODE_EXEC:
             return CODE_EXECUTION, token
+    if program == "kubectl" and path == ["config", "view"] and any(name == "--raw" for name, _value, _missing in flags):
+        return SECRET_READ, "--raw"
+    if program == "kubectl" and path == ["create", "token"]:
+        return SECRET_READ, "token"
+    if program == "helm" and tuple(path) in _HELM_SECRET_PATHS:
+        return SECRET_READ, path[-1]
+    for name, value, _missing in flags:
+        if name == "--raw" and isinstance(value, str) and _secret_head(value):
+            return SECRET_READ, "--raw"
     for token in (*path, *arguments):
-        if _secret_token(token):
-            return SECRET_READ, token
+        found = _secret_head(token)
+        if found:
+            return SECRET_READ, found
     return None
 
 
@@ -341,7 +397,7 @@ def check_command(ctx: Context) -> dict[str, Any]:
     grammar = kubectl_grammar() if program == "kubectl" else helm_grammar()
     pinned_version = grammar.get("version") if isinstance(grammar.get("version"), str) else KAFKA_VERSION
     path, flags, arguments, unknown = _walk(tokens[1:], grammar)
-    hit = _forbidden_hit(path, arguments)
+    hit = _forbidden_hit(program, path, arguments, flags)
     if hit is not None:
         return _wrap_forbidden(ctx, hit[0], hit[1], pinned_version)
     findings: list[Finding] = []

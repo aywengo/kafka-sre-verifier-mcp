@@ -77,6 +77,42 @@ def _number(instance: Any) -> float | None:
     return float(instance)
 
 
+def _one_of(
+    schema: dict[str, Any], instance: Any, path: tuple[object, ...], root: dict[str, Any], depth: int
+) -> list[tuple[object, ...]]:
+    """``oneOf`` matches exactly one branch. Sibling properties declared on the parent are not extras.
+
+    Strimzi uses ``oneOf`` to exclude ``value`` from ``valueFrom`` while the parent object still
+    declares both, plus ``name``. A branch that does not close ``additionalProperties`` therefore
+    ignores parent properties it does not itself declare. Every branch is evaluated.
+    """
+    branches = schema.get("oneOf")
+    if not isinstance(branches, list) or not branches:
+        return []
+    parent = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    matched = 0
+    best: list[tuple[object, ...]] | None = None
+    for branch in branches:
+        got = _walk(branch, instance, path, root, depth + 1)
+        resolved = _resolve(branch, root) if isinstance(branch, dict) else None
+        declared = resolved.get("properties") if isinstance(resolved, dict) and isinstance(resolved.get("properties"), dict) else {}
+        closed = isinstance(resolved, dict) and resolved.get("additionalProperties") is False
+        if closed:
+            filtered = got
+        else:
+            siblings = {key for key in parent if key not in declared}
+            filtered = [err for err in got if not (len(err) > len(path) and err[: len(path)] == path and err[len(path)] in siblings)]
+        if not filtered:
+            matched += 1
+        elif best is None or len(filtered) < len(best):
+            best = filtered
+    if matched == 1:
+        return []
+    if matched > 1:
+        return [path or ("*",)]
+    return best or [path or ("*",)]
+
+
 def _extras_closed(schema: dict[str, Any]) -> bool:
     if schema.get("x-kubernetes-preserve-unknown-fields") is True:
         return False
@@ -105,12 +141,10 @@ def _walk(schema: Any, instance: Any, path: tuple[object, ...], root: dict[str, 
     for key in ("allOf",):
         for branch in schema.get(key) or []:
             errors.extend(_walk(branch, instance, path, root, depth + 1))
-    for key in ("anyOf", "oneOf"):
-        branches = schema.get(key)
-        if not isinstance(branches, list) or not branches:
-            continue
+    any_of = schema.get("anyOf")
+    if isinstance(any_of, list) and any_of:
         best: list[tuple[object, ...]] | None = None
-        for branch in branches:
+        for branch in any_of:
             got = _walk(branch, instance, path, root, depth + 1)
             if not got:
                 best = []
@@ -119,6 +153,7 @@ def _walk(schema: Any, instance: Any, path: tuple[object, ...], root: dict[str, 
                 best = got
         if best:
             errors.extend(best)
+    errors.extend(_one_of(schema, instance, path, root, depth))
     if "enum" in schema and instance not in schema["enum"]:
         errors.append(path or ("*",))
     if "const" in schema and instance != schema["const"]:

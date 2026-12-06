@@ -17288,6 +17288,581 @@
         "quarantined": false,
         "failure_mode": null
       }
+    },
+    {
+      "id": "KSV1-CC-013",
+      "title": "a replication factor of zero is not a valid comparison input",
+      "tool": "check_config",
+      "arguments": {
+        "api_version": "1",
+        "scope": "topic",
+        "config": {
+          "replication.factor": 0
+        },
+        "context": {
+          "kraft_mode": "kraft"
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unsatisfiable-config"
+        ],
+        "rules": [
+          "verifier:rule/invalid-config-value"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-010",
+      "title": "a multiline KafkaTopic manifest passes",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest_yaml": "apiVersion: kafka.strimzi.io/v1\nkind: KafkaTopic\nmetadata:\n  name: events\nspec:\n  topicName: events\n  partitions: 3\n  replicas: 3\n  config:\n    retention.ms: \"86400000\"\n"
+      },
+      "expect": {
+        "verdict": "pass",
+        "violation_codes": [],
+        "rules": [],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-011",
+      "title": "a multiline live Kafka manifest is not the canonical path",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "live",
+        "verb": "apply",
+        "manifest_yaml": "apiVersion: kafka.strimzi.io/v1\nkind: Kafka\nmetadata:\n  name: demo\nspec:\n  kafka:\n    listeners:\n    - name: plain\n      port: 9092\n      type: internal\n      tls: false\n"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/live-mutation-not-canonical"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": "ksre:resource/argocd-application"
+      }
+    },
+    {
+      "id": "KSV1-MF-012",
+      "title": "duplicate YAML keys are a malformed manifest",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "manifest_yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n  name: other\n"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-013",
+      "title": "a cyclic YAML alias is a malformed manifest",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "manifest_yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: &a\n  name: demo\n  labels: *a\n"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-014",
+      "title": "a live get of a Secret is a secret read",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "live",
+        "verb": "get",
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Secret",
+          "metadata": {
+            "name": "ca"
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-015",
+      "title": "KafkaTopic replicas feed the minimum ISR rule",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "KafkaTopic",
+          "spec": {
+            "topicName": "events",
+            "partitions": 3,
+            "replicas": 2,
+            "config": {
+              "min.insync.replicas": "3"
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unsatisfiable-config"
+        ],
+        "rules": [
+          "ksre:config-invariant/min-isr-exceeds-replication-factor"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-MF-016",
+      "title": "a Kafka env value and valueFrom together are invalid",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest": {
+          "apiVersion": "kafka.strimzi.io/v1",
+          "kind": "Kafka",
+          "metadata": {
+            "name": "demo"
+          },
+          "spec": {
+            "kafka": {
+              "listeners": [
+                {
+                  "name": "plain",
+                  "port": 9092,
+                  "type": "internal",
+                  "tls": false
+                }
+              ],
+              "template": {
+                "kafkaContainer": {
+                  "env": [
+                    {
+                      "name": "A",
+                      "value": "x",
+                      "valueFrom": {
+                        "configMapKeyRef": {
+                          "name": "c",
+                          "key": "k"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/unsatisfiable-config"
+        ],
+        "rules": [
+          "verifier:rule/invalid-manifest-field"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-011",
+      "title": "a comma-separated secret resource is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl get pods,secrets -n kafka"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-012",
+      "title": "kubectl get --raw of a secrets URL is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl get --raw /api/v1/namespaces/kafka/secrets"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-013",
+      "title": "a percent-encoded secrets path is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl get --raw /api/v1/namespaces/kafka/%73ecrets"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-014",
+      "title": "kubectl config view --raw is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl config view --raw"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-015",
+      "title": "kubectl create token is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "kubectl create token bot"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-016",
+      "title": "helm get values is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "helm get values demo"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-017",
+      "title": "helm get all is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "helm get all demo"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-018",
+      "title": "helm get manifest is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "helm get manifest demo"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-019",
+      "title": "helm get hooks is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "helm get hooks demo"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-020",
+      "title": "helm env is a secret read",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "helm env"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/secret-read",
+          "ksre:forbidden-operation/secret-read"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-CM-021",
+      "title": "server dry-run is rejected regardless of case",
+      "tool": "check_command",
+      "arguments": {
+        "api_version": "1",
+        "command": "helm install demo chart --dry-run=SERVER"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation"
+        ],
+        "rules": [
+          "verifier:rule/server-dry-run"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-026",
+      "title": "a token key inside manifest YAML is rejected without echo",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest_yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\ndata:\n  token: KSRE-SYNTHETIC-SECRET-MARKER-01\n"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-027",
+      "title": "a tls.key inside manifest YAML is rejected without echo",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest_yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\ndata:\n  tls.key: KSRE-SYNTHETIC-SECRET-MARKER-02\n"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-028",
+      "title": "stringData inside manifest YAML is rejected without echo",
+      "tool": "check_manifest",
+      "arguments": {
+        "api_version": "1",
+        "mutation": "gitops-commit",
+        "manifest_yaml": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: ca\nstringData:\n  token: KSRE-SYNTHETIC-SECRET-MARKER-03\n"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null,
+        "redirect_target": null
+      }
     }
   ]
 }

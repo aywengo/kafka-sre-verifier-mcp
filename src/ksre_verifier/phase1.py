@@ -24,6 +24,7 @@ UNSATISFIABLE = CAT + "unsatisfiable-config"
 MISSING = verdicts.MISSING_PRECONDITION_CATEGORY
 FORBIDDEN = verdicts.FORBIDDEN_CATEGORY
 UNKNOWN_SCHEMA = verdicts.UNKNOWN_SCHEMA_CATEGORY
+_MAX_FINDINGS = 64
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,9 @@ def finish(tool: str, gate: str, findings: list[Finding], pinned_version: str | 
                 "explanation": item.explanation,
             }
         )
+    if len(violations) > _MAX_FINDINGS:
+        violations = violations[:_MAX_FINDINGS]
+        details = details[:_MAX_FINDINGS]
     payload = {
         "contract_version": verdicts.contract_version(),
         "bundle_digest": results.pinned_digest(),

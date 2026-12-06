@@ -154,7 +154,8 @@ def catalogue_findings(
     for key, value in config.items():
         path = prefix + (key,)
         if key == _COMPARISON_KEY:
-            if read_integer(value) is None:
+            number = read_integer(value)
+            if number is None or number < 1:
                 findings.append(cited_value(gate, key, path, None))
             continue
         if key.startswith(_FOREIGN_PREFIXES) or key.startswith(_OPEN_PREFIXES):

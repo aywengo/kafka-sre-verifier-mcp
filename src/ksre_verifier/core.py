@@ -18,7 +18,7 @@ from .context import Context, EvaluationError
 from .command_check import check_command
 from .config_check import check_config
 from .diagnostics import plan_diagnostics
-from .manifest_check import check_manifest
+from .manifest_check import check_manifest, parse_manifest_yaml
 from .envelope import canonical_json, transport_failure_envelope, validate_envelope
 from .freshness import parse_timestamp
 from .ontology import Ontology, get_ontology
@@ -176,8 +176,17 @@ class Verifier:
             return transport_failure_envelope(limit, tool, gate)
         assert isinstance(arguments, dict)
         args: dict[str, Any] = arguments
+        # A manifest document is parsed before the secret and shell scans. The raw YAML text is not a
+        # command line: its newlines are exempt later, and secret keys exist only after parsing.
+        parsed_yaml = None
+        scan_args = args
+        if tool == env.TOOL_CHECK_MANIFEST and isinstance(args.get("manifest_yaml"), str):
+            parsed_yaml = parse_manifest_yaml(args["manifest_yaml"])
+            if parsed_yaml is None:
+                return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml")
+            scan_args = {**args, "manifest_yaml": parsed_yaml}
         # Stage 3: secrets.
-        hit = secret_scan.scan(args)
+        hit = secret_scan.scan(scan_args)
         if hit is not None:
             return env.build(
                 tool, results.forbidden(gate, secret_scan.RULE_ID, "unverified", sanitize_path(tool, hit.path))

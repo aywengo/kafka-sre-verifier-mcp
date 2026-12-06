@@ -452,8 +452,10 @@ redirect that would also match is never returned (ontology rule R6, binding prec
 
 ## 5. Verdict mapping and precedence
 
-Only `pass` permits execution. `repair` and `block` never permit execution. This service never
-emits `escalate` (section 10), so no result of this service permits execution after approval.
+Only `pass` permits execution. `repair` and `block` never permit execution. `check_action` and
+`plan_diagnostics` never emit `escalate` (section 10). `check_config` emits `escalate` only when
+a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`
+(section 0, P2). An `escalate` result does not permit execution.
 
 Results are built with the ontology helpers wherever one exists (`ksre.verdicts.operation_verdict`,
 `ksre.verdicts.fail_closed`), then completed with `rule`, `subject`, `claim_status` and
