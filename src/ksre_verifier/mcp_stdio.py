@@ -19,7 +19,7 @@ import os
 import signal
 import sys
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import anyio
 import anyio.to_thread
@@ -30,6 +30,9 @@ from mcp.server.stdio import stdio_server
 from . import __version__
 from .core import Verifier, canonical_json
 from .logging_setup import log_call
+
+if TYPE_CHECKING:
+    from .audit import Audit
 
 SERVER_NAME = "kafka-sre-verifier-mcp"
 
@@ -51,7 +54,7 @@ def _request_bytes(arguments: Any) -> int | None:
         return None
 
 
-def build_server(verifier: Verifier) -> Server:
+def build_server(verifier: Verifier, audit: Audit | None = None) -> Server:
     server: Server = Server(SERVER_NAME, version=__version__)
     tools = [
         types.Tool(
@@ -69,6 +72,8 @@ def build_server(verifier: Verifier) -> Server:
         started = time.perf_counter()
         envelope = await anyio.to_thread.run_sync(verifier.evaluate, name, arguments)
         log_call("request", "stdio", envelope, _request_bytes(arguments), started)
+        if audit is not None:
+            audit.emit("stdio", envelope, arguments)  # after the log line; never raises
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=canonical_json(envelope))],
             structuredContent=envelope,
@@ -101,14 +106,14 @@ def _install_loop_signal_handlers() -> None:
         return
 
 
-async def _serve(verifier: Verifier, stdin: Any, stdout: Any) -> None:
+async def _serve(verifier: Verifier, stdin: Any, stdout: Any, audit: Audit | None = None) -> None:
     _install_loop_signal_handlers()
-    server = build_server(verifier)
+    server = build_server(verifier, audit)
     async with stdio_server(stdin=stdin, stdout=stdout) as (read_stream, write_stream):
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
-def serve_stdio(verifier: Verifier) -> int:
+def serve_stdio(verifier: Verifier, audit: Audit | None = None) -> int:
     """Serve MCP over stdin/stdout until EOF or SIGINT/SIGTERM. Returns the process exit code (0)."""
     real_stdout = sys.stdout.buffer
     real_stdin = sys.stdin.buffer
@@ -121,5 +126,5 @@ def serve_stdio(verifier: Verifier) -> int:
     signal.signal(signal.SIGINT, _terminate)
     stdin = anyio.wrap_file(io.TextIOWrapper(real_stdin, encoding="utf-8", errors="replace"))
     stdout = anyio.wrap_file(io.TextIOWrapper(real_stdout, encoding="utf-8"))
-    anyio.run(_serve, verifier, stdin, stdout)
+    anyio.run(_serve, verifier, stdin, stdout, audit)
     return 0

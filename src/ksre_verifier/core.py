@@ -65,7 +65,8 @@ def gate_of_call(tool: str, arguments: Any) -> str:
 def floor_envelope(envelope: dict[str, Any], arguments: object) -> dict[str, Any]:
     """The block floor of ``evaluate_risk``: when the caller's ``deterministic_result`` carries the word ``block``, the
     answer is ``block`` whichever stage chose it. Every fail-closed answer is at least ``repair``, so this makes the verdict
-    of any answer at least the verdict word the request carries. Never raises; applied to no other tool."""
+    of any answer at least the verdict word the request carries. Never raises; applied to no other tool. The last-resort
+    answer (the raised copy does not validate) is ``transport_failure_envelope``, built strict: ``block`` in every gate."""
     try:
         if not results.claims_block(arguments) or envelope["result"]["verdict"] == "block":
             return envelope
@@ -128,6 +129,11 @@ class Verifier:
 
     def tools(self) -> list[dict[str, Any]]:
         return tool_descriptors()
+
+    @property
+    def knowledge_base(self) -> KnowledgeBase | None:
+        """The loaded knowledge base (read-only), or ``None``; the readiness check compares its identity with a startup snapshot."""
+        return self._kb
 
     def evaluate(self, tool_name: str, arguments: object) -> dict[str, Any]:
         """Evaluate one call. Never raises; always returns a schema-valid envelope.

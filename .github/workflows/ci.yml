@@ -48,3 +48,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/check_ontology_pin.py  # standard library only: nothing is installed
+
+  container:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Build the image and run the container proof
+        run: bash scripts/container_proof.sh

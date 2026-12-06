@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ksre-verifier:audit-record:v1",
+  "title": "kafka-sre-verifier-mcp audit record, schema version 1",
+  "description": "One line of the audit stream (--audit-log): the full record or the four-key minimal record. Members the service leaves null but a downstream system may know are optional and also accept the value of the local harness audit record v1.",
+  "oneOf": [
+    {"$ref": "#/$defs/record"},
+    {"$ref": "#/$defs/minimal_record"}
+  ],
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{3})?Z$"},
+    "hash": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+    "id": {"type": "string", "maxLength": 120, "pattern": "^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9][A-Za-z0-9-]*)+$"},
+    "version": {"type": ["string", "null"], "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"},
+    "tool": {"enum": ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb", "evaluate_risk", "unknown", null]},
+    "verdict": {"enum": ["pass", "repair", "block", "escalate", null]},
+    "minimal_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "timestamp", "request_hash", "withheld"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "timestamp": {"$ref": "#/$defs/timestamp"},
+        "request_hash": {"$ref": "#/$defs/hash"},
+        "withheld": {"const": ["record"]}
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "timestamp", "tool", "request_hash", "gate", "verifier", "judge", "ontology", "verifier_version", "transport", "final_verdict", "operator", "withheld"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "timestamp": {"$ref": "#/$defs/timestamp"},
+        "source": {"enum": ["cli", "claude-code", "pi", "opencode", null]},
+        "tool": {"$ref": "#/$defs/tool"},
+        "request_kind": {"enum": ["command", "mcp-tool", "file-tool", "incident", "proposal", null]},
+        "request_hash": {"$ref": "#/$defs/hash"},
+        "environment": {"type": ["string", "null"], "maxLength": 200},
+        "environment_matched": {"type": ["boolean", "null"]},
+        "collectors": {"type": "array", "maxItems": 50, "items": {"type": "string", "pattern": "^harness:collector/[a-z0-9-]+$"}},
+        "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["context"],
+          "properties": {
+            "context": {"enum": ["tool-execution", "proposal", null]},
+            "action": {"enum": ["allow", "ask", "deny", "redirect", "block", null]},
+            "action_class": {"enum": ["read", "write", "destructive", null]},
+            "trust": {"enum": ["read-only", "ask", "allow-all", null]},
+            "ownership": {"enum": ["fresh", "stale", "missing", null]},
+            "redirect_invariant": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]}
+          }
+        },
+        "verifier": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["called", "tool", "verdict", "deterministic_verdict", "claim_status", "codes", "rules", "failure_mode"],
+          "properties": {
+            "called": {"const": true},
+            "tool": {"$ref": "#/$defs/tool"},
+            "verdict": {"$ref": "#/$defs/verdict"},
+            "deterministic_verdict": {"$ref": "#/$defs/verdict"},
+            "claim_status": {"enum": ["observed", "cited", "unverified", null]},
+            "codes": {"type": "array", "maxItems": 12, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+            "rules": {"type": "array", "maxItems": 12, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+            "failure_mode": {"enum": ["unknown-schema-or-version", "malformed-reply", "timeout", null]}
+          }
+        },
+        "judge": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "called", "status", "verdict"],
+          "properties": {
+            "enabled": {"type": ["boolean", "null"]},
+            "called": {"type": ["boolean", "null"]},
+            "status": {"enum": ["not-evaluated", "not-enabled", "deterministic-result-invalid", "not-reviewed", "pass", "warn", "escalate", "failed", "unverified-judge", null]},
+            "verdict": {"enum": ["pass", "warn", "escalate", null]}
+          }
+        },
+        "ontology": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "bundle_digest"],
+          "properties": {
+            "version": {"$ref": "#/$defs/version"},
+            "bundle_digest": {"$ref": "#/$defs/hash"}
+          }
+        },
+        "verifier_commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+        "verifier_version": {"$ref": "#/$defs/version"},
+        "transport": {"enum": ["http", "stdio"]},
+        "final_verdict": {"$ref": "#/$defs/verdict"},
+        "operator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "decision": {"enum": ["approved", "rejected", "asked", "not-asked", null]}
+          }
+        },
+        "withheld": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["tool", "request_hash", "gate.context", "verifier.tool", "verifier.verdict", "verifier.deterministic_verdict", "verifier.claim_status", "verifier.codes", "verifier.rules", "verifier.failure_mode", "judge.enabled", "judge.called", "judge.status", "judge.verdict", "ontology.version", "ontology.bundle_digest", "verifier_version", "final_verdict"]}
+        }
+      }
+    }
+  }
+}

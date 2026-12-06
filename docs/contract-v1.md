@@ -23,7 +23,8 @@ document says how the service uses them and never restates them as its own vocab
   judge stage (section 13.4), and never at startup. Apart from the two lookup tools (P9) and
   `evaluate_risk`, it only evaluates the JSON it is given against the pinned ontology. The only files
   it reads outside its own package are the directories named by `--bundle-dir` and `--overlay-dir`,
-  once, at startup (P9). How far the tests can prove the single outbound module is stated in section 10
+  once, at startup (P9). After startup it reads only its own package data and, for the readiness check of
+  section 8.3, the files of its installed ontology package (at most once per cache period of 5 seconds). How far the tests can prove the single outbound module is stated in section 10
   (last limitation).
 - P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate`. `check_action`,
   `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate` (section 10).
@@ -69,8 +70,10 @@ document says how the service uses them and never restates them as its own vocab
 - P6. Both transports call one function, `Verifier.evaluate(tool_name, arguments) -> dict`, which
   owns every rule in sections 4-7 and 12 including the deadline. Transports contain no verdict logic (the
   HTTP transport only maps a finished result to a status code, section 8).
-- P7. HTTP binds only to a loopback address. A non-loopback `--host` is a startup error. There is
-  no override flag.
+- P7. HTTP binds only to a loopback address by default. A non-loopback `--host` is a startup error unless
+  the explicit `--bind-non-loopback` flag is given (section 8.4); that is the only way to bind another
+  address, and it never changes the default host, which stays `127.0.0.1`. The service does not
+  authenticate the caller whichever address it binds.
 - P8. Trust model: the service validates the consistency and freshness of the evidence it is
   given; it cannot authenticate it. Evidence is supplied by the harness from read-only collectors.
   A `pass` means "the deterministic checks hold for the supplied evidence", nothing more. For the
@@ -78,7 +81,8 @@ document says how the service uses them and never restates them as its own vocab
 - P9. Knowledge base. The two lookup tools read a knowledge base that the process loads once, at
   startup, from at most two local directories (`--bundle-dir`, `--overlay-dir`). The knowledge base
   is strictly local: loading and lookups make no network call and no write, and no request reads a
-  file. Every file is read through one descriptor-relative read rule that never follows a link
+  file (the readiness check of section 8.3 compares the loaded identity with a snapshot taken at startup
+  and reads no knowledge-base directory). Every file is read through one descriptor-relative read rule that never follows a link
   (section 12.1). A bundle is verified completely at startup and an overlay is scanned at startup;
   a failure of either is a startup failure (exit code 3), never a partial start. The loaded knowledge
   base is immutable afterwards; request threads only read it. The service never imports
@@ -1215,11 +1219,13 @@ although `details.ownership.owner` still names the owning custom resource.
 HTTP:
 - `POST` with `Content-Type: application/json` (charset parameter allowed). Every response is
   `application/json; charset=utf-8` with `Cache-Control: no-store` and carries an envelope
-  (`GET /v1/tools` carries the tools document).
+  (`GET /v1/tools` carries the tools document, `GET /healthz` and `GET /readyz` the closed documents of 8.3);
+  the one exception is `GET /metrics` (`text/plain`, 8.3).
 - Status: 200 for any request that reached stage 3 or later; 400 unparsable or non-object body;
   404 unknown route; 405 any other method; 413 too large; 415 wrong content type; 421 missing or
   non-loopback `Host` header (`127.0.0.1`, `localhost`, `[::1]` or the literal address the socket is
-  bound to, with an optional port that must be the bound port); 504 when
+  bound to, with an optional port that must be the bound port; with the opt-in bind of 8.4 also the
+  allowed hosts); 504 when
   `result.failure_mode` is `timeout`; 500 when it is `malformed-reply`. Clients decide on
   `result.verdict`, never on the status code, and must treat a missing or unparsable reply as
   fail-closed themselves.
@@ -1247,7 +1253,9 @@ HTTP:
     `lookup_fact_frames` and `lookup_kb` routes, and,
     for a body that decoded to an object and then failed the section 2.3 limits (nesting depth, `NaN`
     or `Infinity`, size), the same derivation as the core's (`proposal` only for `gate_context`
-    exactly `"proposal"`), so HTTP and the in-process core answer byte-identical envelopes for the same request (nesting depth and size give the same envelope over MCP; a non-finite number never reaches the verifier over MCP, see 2.3). For a
+    exactly `"proposal"`), so HTTP and the in-process core answer byte-identical envelopes for the same request (nesting depth and size give the same envelope over MCP; a non-finite number never reaches the verifier over MCP, see 2.3).
+    For `evaluate_risk` the HTTP transport applies the block floor of 13.7 to these rejections of a decoded body, as the core
+    does over MCP, so that stdio and HTTP answer the same envelope when `deterministic_result` says `block`. For a
     rejection before the body is decoded (an unparsable body, duplicate keys, invalid UTF-8, and 413,
     414, 415, 421, 431, or a bad `Content-Length`) the gate is unknowable: the reply is built for
     `tool-execution`, the strictest context (a `plan_diagnostics`, `lookup_fact_frames` or `lookup_kb`
@@ -1297,7 +1305,7 @@ HTTP:
     answers its own `Host: 127.0.0.2:<port>`; an IPv6 literal is bracketed). A port, when present,
     must be the bound port, in 1..65535 (no sign, at most five digits); an absent port is accepted. No
     DNS lookup is ever made, and the listening socket is closed if its bound address is not loopback.
-- `--host` accepts a literal loopback IP (`ipaddress.ip_address(h).is_loopback`, with no zone id and
+- Without `--bind-non-loopback` (8.4), `--host` accepts a literal loopback IP (`ipaddress.ip_address(h).is_loopback`, with no zone id and
   never an IPv4-mapped IPv6 address such as `::ffff:127.0.0.1`, which Python versions classify
   differently) or the literal `localhost` (bound as `127.0.0.1`, no DNS lookup). Anything else: exit code 2 with a static
   message (`refusing to start: only loopback addresses are allowed`, plain text, value not echoed).
@@ -1345,6 +1353,8 @@ ontology distribution records the pinned git commit and `false` when it records 
 disabled process-wide (`logging.disable(logging.CRITICAL)` plus no handlers), and `warnings` are
 silenced, so that no SDK message containing request data can be printed. `evaluate_risk` adds no event and
 no key: `tool` can be `"evaluate_risk"`, and no judge URL, model name, request or reply text is logged.
+A successful `GET` of `/healthz`, `/readyz` or `/metrics` writes no log line (8.3).
+With the flag `--audit-log` (8.5) the stream also carries audit records, a second, closed line shape that never has an `event` key.
 
 ### 8.1 Knowledge-base flags and startup
 
@@ -1382,6 +1392,101 @@ Four optional flags are valid with both transports: `--enable-risk-judge`, `--ju
 `--enable-risk-judge` the process behaves exactly as before, makes no outbound connection, and
 `evaluate_risk` answers `judge-not-enabled`. `evaluate_risk` is registered whether or not the judge is
 enabled.
+
+### 8.3 Operational endpoints and metrics (HTTP)
+
+Three routes are always served, `GET` only, matched exactly after the query string and fragment are
+stripped: `/healthz`, `/readyz` and `/metrics`. A trailing slash or any near miss (`/health`, `/ready`,
+`/healthz/`, `/v1/healthz`) is an unknown route (404, `unknown-tool`). The checks of section 8 that precede routing
+apply first: an unparsable request is 400 and a missing, duplicate or unaccepted `Host` is 421. The responses carry the
+headers of section 8 (`Server`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Connection: close`, an
+exact `Content-Length`).
+
+- A successful `GET` of these routes writes no log line and no audit record and is not a verification (it is not counted
+  in the metrics below). Any other method on one of them is 405 with the static `malformed-payload` envelope and a
+  `rejected` log line, exactly like `POST /v1/tools`; in particular a `POST` to `/healthz` is not an evaluated
+  `unknown-tool` call.
+- `GET /healthz`: 200, body `{"status":"ok"}`. It answers while the server is serving and checks nothing else.
+- `GET /readyz`: 200 when ready and 503 when not, with a JSON body of closed words only (canonical JSON, sorted keys):
+  `{"checks":{"kb_bundle":"not-configured","kb_overlay":"not-configured","ontology":"ok"},"status":"ready"}`.
+  `status` is `ready` or `not-ready`. Each check is `ok` or `failed`; the two knowledge-base checks may also be
+  `not-configured`, which does not make the service not ready (the bundle and the overlay are optional).
+  - `ontology` re-runs the pinned self-check of section 9 and the installed-commit check (a commit that cannot be known
+    is still `ok`). The outcome, failed or not, is reused for 5 seconds behind a lock, so probes cannot make the process
+    re-hash the ontology files on every request and concurrent probes make one run.
+  - `kb_bundle` and `kb_overlay` check the integrity of what was loaded, not the directories (P9: no request reads a
+    file of the knowledge base). At startup the process takes a snapshot of the identity of the loaded knowledge base
+    (`details.kb`, 12.4) and of the bundle `manifest_sha256`. A check is `ok` only when the knowledge base still reports
+    exactly that identity, the identity validates against the `kb_identity` definition of the `lookup_kb` output schema,
+    and the part carries a well-formed SHA-256 (the bundle `manifest_sha256`, which must also equal the loaded
+    manifest digest; the overlay `digest`). Anything else, an exception included, is `failed`. These two checks report the
+    verification made at startup (the loaded knowledge base is immutable, P9); they are not a re-verification of the
+    directories and can change only if the loaded object were to change.
+  - The body never contains a path, a flag value, an exception text or a digest. A failure inside the readiness code is the
+    static 503 body with every check `failed`, never a 500.
+- `GET /metrics`: 200, `Content-Type: text/plain; version=0.0.4; charset=utf-8`, the Prometheus text exposition
+  format. It is the only response of the service that is not JSON. Each server keeps its own registry in memory; the
+  stdio transport records nothing and has no exposition. Families, in this order, each with `# HELP` and `# TYPE`
+  lines; a series appears once it has been observed (except `build_info`), and series are sorted:
+
+  | family | type | labels | counted |
+  |---|---|---|---|
+  | `ksre_verifier_build_info` | gauge, always `1` | `version`, `ontology_version` | always present |
+  | `ksre_verifier_verifications_total` | counter | `tool`, `gate`, `verdict` | once per verification call |
+  | `ksre_verifier_violations_total` | counter | `tool`, `gate`, `code` | once per violation of a verification call |
+  | `ksre_verifier_failures_total` | counter | `tool`, `failure_mode` | a verification call whose result has a `failure_mode` |
+  | `ksre_verifier_transport_rejections_total` | counter | `code` | a request rejected before a decoded body existed |
+  | `ksre_verifier_request_duration_seconds` | histogram | `tool`, `le` | once per verification call |
+
+  A verification call is a call answered by `Verifier.evaluate` (the `request` log event) or a decoded-body limit
+  rejection (section 2.3, which stdio evaluates in the core). Every other `rejected` log event is a transport rejection.
+  The two transports count a verification for the same calls, except where they decode a request differently (section 2.3,
+  for example duplicate keys, invalid UTF-8 and nesting of a few hundred levels) and for an oversize request: over HTTP a body whose
+  `Content-Length` exceeds 262144 is rejected unread (413, no decoded body), so it is a transport rejection and not a
+  verification call; over stdio the same oversize arguments reach the core, which evaluates them, so that is a verification call.
+  The histogram has the cumulative buckets `le` = `0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 2.5 5 10 +Inf`, `_sum` and
+  `_count`; `_count` of a tool equals its verification count.
+
+  Every label value is re-derived from the finished envelope and mapped through a closed set, and a value outside the
+  set is the literal `other`, never the original text (P4: the passed-through result of `evaluate_risk` is caller text):
+  `tool` is one of the eight tool names or `unknown`; `gate` is `tool-execution` or `proposal`; `verdict` is one of the
+  four verdicts; `code` of a violation is the short name of a category of the pinned ontology (the set of the `codes` log
+  key; the full category id must be the pinned one); `code` of a transport rejection is `malformed-payload`,
+  `payload-too-large` or `unknown-tool`; `failure_mode` is one of the ontology's fail-closed words
+  (`malformed-reply`, `timeout`, `verifier-unreachable`, `unknown-schema-or-version`); `le` is the fixed list above;
+  `version` and `ontology_version` are the package version and the pinned ontology version when they pass a strict
+  character check and `unknown` otherwise. No rule id, path, request hash, request id or payload value is a label
+  value, so the number of series is bounded by the product of the sets.
+
+### 8.4 Opt-in non-loopback bind (HTTP)
+
+Without the options below nothing changes: the default host is `127.0.0.1`, and a non-loopback `--host` is the startup
+error of section 8 (exit code 2). Two options, valid with `--transport http` only (a usage error with `--transport stdio`):
+
+| Flag | Meaning |
+|---|---|
+| `--bind-non-loopback` | `--host` may be any literal IP address, including `0.0.0.0` and `::`; still no DNS name other than the literal `localhost`, no zone id and no IPv4-mapped IPv6 address. Any other value of `--host` is exit code 2 with the static line `refusing to start: the listen address must be a literal IP address`. The flag does not change the default host: without `--host` the server binds `127.0.0.1`. |
+| `--allowed-host <name>` | a `Host` name to accept besides the loopback ones; repeatable, at most 8; valid only together with `--bind-non-loopback`. A lower-case DNS name without a port: labels of `a-z`, `0-9` and inner `-`, 1 to 63 characters each, joined by dots, at most 253 characters; the last label is not all digits, so an address literal is never an allowed host. Anything else, a ninth value included, is a usage error (exit code 2, `usage error: see --help`); the value is never echoed or logged. |
+
+`Host` is still checked textually and never resolved. With the opt-in the accepted names are `127.0.0.1`,
+`localhost`, `[::1]`, the literal bound address (not when it is a wildcard address, which is no name) and the allowed
+hosts; the port rule is unchanged (when present it must be the bound port). The `listening` log line is unchanged and
+carries the bound address and port. The post-bind loopback check of section 8 applies unless the opt-in is given. The
+service does not authenticate the caller (P8); a deployment that binds a routable address must put access control
+around it, and the knowledge-base boundary of 12.6 applies to every caller that can reach the port.
+
+### 8.5 Audit record (`--audit-log`)
+
+`--audit-log` is a boolean flag valid with both transports and off by default; off, the stderr stream is exactly the one
+described in section 8. On, one audit record is written to stderr for every verification call (the set of 8.3: every call
+answered by `Verifier.evaluate` and every decoded-body limit rejection; other transport rejections, `GET /v1/tools` and the
+operational `GET` routes write none; an HTTP body whose `Content-Length` exceeds 262144 is rejected unread and writes none,
+while the same oversize arguments over stdio reach the core and do write one; the two transports also differ for a request they
+decode differently, section 2.3), after the log line of the call, as one compact JSON line of a second, closed shape
+with `schema_version` and no `event` key. A record holds closed words, ids matched against pinned data, a request hash,
+versions and a timestamp, never request text (P4: the passed-through result of `evaluate_risk` is caller text and is
+re-derived, not copied). The audit path never raises and never changes an answer. The record, its checks, the redaction guard,
+the packaged JSON Schema and the alignment with the local harness audit record are in [`audit-v1.md`](audit-v1.md).
 
 ## 9. Ontology pin
 
