@@ -67,8 +67,8 @@ def pinned_digest() -> str:
 
 
 def gate_of_request(tool: str, arguments: Any) -> str:
-    """The gate context a request is evaluated in (plan_diagnostics is always a proposal)."""
-    if tool == "plan_diagnostics":
+    """The gate context a request is evaluated in (plan_diagnostics and the lookup tools are always proposals)."""
+    if tool in ("plan_diagnostics", "lookup_fact_frames", "lookup_kb"):
         return "proposal"
     if isinstance(arguments, dict) and arguments.get("gate_context") == "proposal":
         return "proposal"
@@ -124,7 +124,7 @@ def assert_case_expectations(env: dict[str, Any], case: dict[str, Any], argument
     expect = case["expect"]
     assert set(expect) <= KNOWN_EXPECT_KEYS, "the runner must handle every expect key"
     assert REQUIRED_EXPECT_KEYS <= set(expect)
-    known_tool = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command")
+    known_tool = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb")
     if case["tool"] == "check_action":
         assert "redirect_target" in expect
     assert_envelope_sane(env, case["tool"] if known_tool else "unknown")

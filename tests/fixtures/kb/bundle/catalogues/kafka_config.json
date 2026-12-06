@@ -1,0 +1,22 @@
+{
+ "entries": [
+  {
+   "key": "min.insync.replicas"
+  },
+  {
+   "key": "unclean.leader.election.enable"
+  },
+  {
+   "key": "log.retention.ms"
+  },
+  {
+   "key": "log.retention.hours"
+  },
+  {
+   "key": "acks"
+  },
+  {
+   "key": "retention"
+  }
+ ]
+}

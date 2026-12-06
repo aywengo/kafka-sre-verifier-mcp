@@ -23,8 +23,14 @@ TOOL_PLAN_DIAGNOSTICS = "plan_diagnostics"
 TOOL_CHECK_CONFIG = "check_config"
 TOOL_CHECK_MANIFEST = "check_manifest"
 TOOL_CHECK_COMMAND = "check_command"
+TOOL_LOOKUP_FACT_FRAMES = "lookup_fact_frames"
+TOOL_LOOKUP_KB = "lookup_kb"
 PHASE1_TOOLS = (TOOL_CHECK_CONFIG, TOOL_CHECK_MANIFEST, TOOL_CHECK_COMMAND)
-TOOLS = (TOOL_CHECK_ACTION, TOOL_PLAN_DIAGNOSTICS, *PHASE1_TOOLS)
+KB_TOOLS = (TOOL_LOOKUP_FACT_FRAMES, TOOL_LOOKUP_KB)
+TOOLS = (TOOL_CHECK_ACTION, TOOL_PLAN_DIAGNOSTICS, *PHASE1_TOOLS, *KB_TOOLS)
+#: Tools that are always evaluated in the ``proposal`` gate context: they read knowledge and decide nothing
+#: about an action, and they take no ``gate_context``.
+PROPOSAL_TOOLS = frozenset({TOOL_PLAN_DIAGNOSTICS, *KB_TOOLS})
 TOOL_UNKNOWN = "unknown"
 
 VERDICTS = ("pass", "repair", "block", "escalate")
@@ -44,6 +50,13 @@ _CHECK_ACTION_DETAILS: dict[str, Any] = {
     "requires_human_approval": False,
 }
 _PLAN_DETAILS: dict[str, Any] = {"plan": None, "known_symptoms": []}
+_KB_DETAILS: dict[str, Any] = {
+    "kb": None,
+    "records": [],
+    "total_matches": 0,
+    "matches_by_provenance": {"org-overlay": 0, "public-pinned": 0},
+    "truncated": False,
+}
 
 
 def _phase1_details() -> dict[str, Any]:
@@ -66,8 +79,12 @@ def build(tool: str, result: dict[str, Any], **details: Any) -> dict[str, Any]:
             body = copy.deepcopy(_PLAN_DETAILS)
         elif tool in PHASE1_TOOLS:
             body = _phase1_details()
-        else:
+        elif tool in KB_TOOLS:
+            body = copy.deepcopy(_KB_DETAILS)
+        elif tool == TOOL_CHECK_ACTION:
             body = copy.deepcopy(_CHECK_ACTION_DETAILS)
+        else:
+            raise ValueError("unknown tool")
         body.update(copy.deepcopy(details))
     return {
         "api_version": API_VERSION,
@@ -98,8 +115,8 @@ def missing_precondition(
 
 
 def gate_of_tool(tool: str, gate: str | None = None) -> str:
-    """The gate context of a call: ``proposal`` for plan_diagnostics, else the given one (R8 default)."""
-    if tool == TOOL_PLAN_DIAGNOSTICS:
+    """The gate context of a call: ``proposal`` for a proposal-only tool, else the given one (R8 default)."""
+    if tool in PROPOSAL_TOOLS:
         return PROPOSAL
     return results.gate_of(gate)
 
@@ -130,17 +147,22 @@ def transport_failure_envelope(code: str, tool: str | None = None, gate: str | N
 
 
 def internal_error_envelope(tool: str, gate: str, code: str = "evaluation-error") -> dict[str, Any]:
-    """Fail-closed envelope for an evaluation timeout or an internal error."""
+    """Fail-closed envelope for an evaluation timeout or an internal error (a proposal-only tool always has the proposal gate)."""
     if tool not in TOOLS:
         tool, gate = TOOL_UNKNOWN, TOOL_EXECUTION
+    else:
+        gate = gate_of_tool(tool, gate)
     mode = results.TIMEOUT if code == "evaluation-timeout" else results.MALFORMED_REPLY
     return fail_closed(tool, gate, mode, "evaluation-timeout" if mode == results.TIMEOUT else "evaluation-error")
 
 
 def output_schema_tool(tool: str) -> str:
-    if tool == TOOL_PLAN_DIAGNOSTICS or tool in PHASE1_TOOLS:
+    """The tool whose output schema describes ``tool``'s envelope (``unknown`` uses the ``check_action`` one)."""
+    if tool in TOOLS:
         return tool
-    return TOOL_CHECK_ACTION
+    if tool == TOOL_UNKNOWN:
+        return TOOL_CHECK_ACTION
+    raise ValueError("unknown tool")
 
 
 def validate_envelope(env: Any) -> bool:

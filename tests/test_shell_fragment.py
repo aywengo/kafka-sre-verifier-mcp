@@ -165,7 +165,9 @@ def test_no_fixture_that_is_not_about_shell_fragments_contains_one():
     """The static pattern must never fire on the shared suite's ordinary requests."""
     for case in load_suite()["cases"]:
         arguments = expand(case["arguments"], datetime.now(timezone.utc))
-        fires = forbidden.shell_fragment_path(arguments) is not None
+        fires = forbidden.shell_fragment_path(
+            arguments, yaml_exempt=case["tool"] == "check_manifest", full_evidence=case["tool"] in ("lookup_kb", "lookup_fact_frames")
+        ) is not None
         assert fires == (RULE in case["expect"]["rules"]), case["id"]
 
 
@@ -340,3 +342,62 @@ def test_end_to_end_observation_text_is_answered_by_the_schema_and_not_as_a_forb
 ])
 def test_dollar_in_keys_follows_the_scope_of_the_key(arguments, expected):
     assert forbidden.shell_fragment_path(request(**arguments)) == expected
+
+
+MULTILINE_YAML = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n"
+
+
+def test_manifest_yaml_exemption_is_off_unless_asked_for():
+    args = {"api_version": "1", "manifest_yaml": MULTILINE_YAML}
+    assert forbidden.shell_fragment_path(args) == ("manifest_yaml",)
+    assert forbidden.shell_fragment_path(args, yaml_exempt=False) == ("manifest_yaml",)
+    assert forbidden.shell_fragment_path(args, yaml_exempt=True) is None
+    # The exemption covers the raw text only: the parsed document is still scanned.
+    shelled = {"manifest_yaml": MULTILINE_YAML + "data:\n  a: x; y\n"}
+    assert forbidden.shell_fragment_path(shelled, yaml_exempt=True) == ("manifest_yaml", "data", "a")
+
+
+def test_check_manifest_keeps_its_multiline_manifest_yaml():
+    env = Verifier().evaluate(
+        "check_manifest", {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": MULTILINE_YAML}
+    )
+    assert env["result"]["verdict"] == "pass"
+
+
+@pytest.mark.parametrize("tool", ["check_action", "check_config", "check_command", "plan_diagnostics"])
+def test_other_tools_scan_a_manifest_yaml_value_like_any_string(tool):
+    arguments = request(tool, manifest_yaml=MULTILINE_YAML)
+    env = Verifier().evaluate(tool, arguments)
+    assert env["result"]["verdict"] == "block"
+    assert rule_names(env) == [RULE]
+
+
+NESTED_FRAGMENT_EVIDENCE = [fact(log_excerpt=OBSERVATION_TEXT, ownership_observation={"note": "a; b"})]
+KB_TOOL_NAMES = ("lookup_kb", "lookup_fact_frames")
+
+
+def test_evidence_is_scanned_in_full_only_when_the_caller_says_the_tool_takes_none():
+    args = request(evidence=NESTED_FRAGMENT_EVIDENCE)
+    assert forbidden.shell_fragment_path(args) is None  # the default is the observation scope, as on main
+    assert forbidden.shell_fragment_path(args, full_evidence=False) is None
+    assert forbidden.shell_fragment_path(args, full_evidence=True) is not None
+
+
+@pytest.mark.parametrize("tool", KB_TOOL_NAMES)
+@pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
+def test_an_evidence_member_on_a_lookup_tool_is_scanned_in_full(verifier, tool, gate):
+    args = {"api_version": "1", "gate_context": gate, "evidence": [{"log_excerpt": "lag > 1000; echo done"}]}
+    if tool == "lookup_kb":
+        args["query"] = "isr"
+    env = verifier.evaluate(tool, args)
+    assert env["result"]["verdict"] == "block" and rule_names(env) == [RULE]
+    assert env["result"]["violations"][0]["subject"] == "/*/0/*"  # sanitised: the member is not a schema property
+
+
+@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"])
+@pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
+def test_the_five_existing_tools_keep_the_observation_scope_for_evidence(verifier, tool, gate):
+    """As on main: a fragment in observation text is never a ``shell-fragment``, declared member or not."""
+    args = {"api_version": "1", "gate_context": gate, "evidence": [fact(log_excerpt=OBSERVATION_TEXT)]}
+    env = verifier.evaluate(tool, args)
+    assert RULE not in rule_names(env)

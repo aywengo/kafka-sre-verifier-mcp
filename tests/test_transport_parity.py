@@ -81,7 +81,7 @@ def test_case_parity(case_id, http_results, stdio_run):
     assert body.decode("utf-8") == canonical_json(http_env)
     assert headers["content-type"] == "application/json; charset=utf-8"
     assert headers["cache-control"] == "no-store"
-    if case["tool"] not in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"):
+    if case["tool"] not in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb"):
         assert status == 404
     else:
         assert status == 200
@@ -100,6 +100,7 @@ def test_schema_parity(http_server, stdio_run):
     expected = Verifier().tools()
     assert [t["name"] for t in http_tools] == [
         "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command",
+        "lookup_fact_frames", "lookup_kb",
     ]
     assert canonical_json(http_tools) == canonical_json(mcp_tools) == canonical_json(expected)
     for tool in http_tools:
@@ -110,7 +111,7 @@ def test_schema_parity(http_server, stdio_run):
 
 def _expected_log(case_id: str) -> tuple[str, str, list[str]]:
     case = next(c for c in CASES if c["id"] == case_id)
-    known = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command")
+    known = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb")
     return (case["tool"] if known else "unknown", case["expect"]["verdict"],
             [code.rsplit("/", 1)[1] for code in case["expect"]["violation_codes"]])
 

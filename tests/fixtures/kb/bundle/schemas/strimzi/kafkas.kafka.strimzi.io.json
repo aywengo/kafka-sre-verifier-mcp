@@ -1,0 +1,12 @@
+{
+ "format": "kafka-sre-public-bundle/schema-slice/1",
+ "kind": "Kafka",
+ "schema": {
+  "properties": {
+   "spec": {
+    "type": "object"
+   }
+  },
+  "type": "object"
+ }
+}

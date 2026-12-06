@@ -16,13 +16,13 @@ Fine-tuned open-weight LLMs improve SRE reasoning, but weights alone cannot guar
 ## Core principles
 
 1. **Deterministic checks block; probabilistic models propose (and optionally flag).**
-2. **Read-only and stateless by design:** checks proposed actions, diagnostic plans, Kafka configuration, manifests and commands against the pinned ontology and the evidence it is handed — never mutates clusters, never reads Kubernetes Secrets, holds no credentials, and never runs a cluster command.
+2. **Read-only and stateless by design:** checks proposed actions, diagnostic plans, Kafka configuration, manifests and commands against the pinned ontology and the evidence it is handed, and looks up cited knowledge-base records — never mutates clusters, never reads Kubernetes Secrets, holds no credentials, and never runs a cluster command.
 3. **Dual exposure (agent tool + mandatory harness gate):** exposed over stdio MCP so the agent can self-check and repair, and over loopback HTTP so harness hooks enforce the exact same checks even if the model skips tool calls.
-4. **Local-first, cloud-ready (design goal):** runs on a single machine with no network access today; a versioned offline knowledge bundle, a local overlay for organization runbooks and a container deployment are planned, not implemented.
+4. **Local-first, cloud-ready (design goal):** runs on a single machine with no network access. An optional checksummed offline knowledge bundle and an optional local overlay for organization runbooks are implemented (see [Knowledge base](#knowledge-base)); a container deployment is planned, not implemented.
 
 ## Status
 
-The first deliverable is implemented: a deterministic core, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, and CI. The ontology dependency is pinned to the merged, not yet released `kafka-sre-ontology` 0.3.0 commit (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
+Implemented: a deterministic core with five verification tools, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, CI, and two knowledge-base lookup tools (`lookup_fact_frames`, `lookup_kb`) over an optional verified public bundle and an optional private overlay. The ontology dependency is pinned to the merged, not yet released `kafka-sre-ontology` 0.3.0 commit (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
 
 ## Run it
 
@@ -43,11 +43,23 @@ uv run kafka-sre-verifier-mcp --transport http --port 8765
 
 `uvx --from git+...` resolves `mcp` and every other transitive dependency afresh, within the bounds in `pyproject.toml`; it does not use `uv.lock`. For the exact locked versions, clone the repository and run `uv sync --locked`, then `uv run kafka-sre-verifier-mcp --transport http` (or `--transport stdio`).
 
-Options: `--transport {stdio,http}` (required), `--host` (http only; default `127.0.0.1`), `--port` (http only; default `8765`, `0` picks a free port), `--deadline-ms` (default `2000`, range 50..30000), `--version`. There are no other flags. On start the HTTP server writes one `listening` line with the real bound address to stderr:
+Options: `--transport {stdio,http}` (required), `--host` (http only; default `127.0.0.1`), `--port` (http only; default `8765`, `0` picks a free port), `--deadline-ms` (default `2000`, range 50..30000), `--bundle-dir <path>` and `--overlay-dir <path>` (both optional, both transports; see [Knowledge base](#knowledge-base)), `--version`. There are no other flags. On start the HTTP server writes one `listening` line with the real bound address to stderr:
 
 ```json
 {"event":"listening","host":"127.0.0.1","level":"info","ontology_version":"0.3.0","pin_status":"unreleased-commit","port":8765,"transport":"http","ts":"2026-12-06T00:52:13.344Z"}
 ```
+
+With the knowledge base (paths relative to a clone; the directories are read once at start):
+
+```sh
+# stdio MCP server with a bundle and an overlay
+uv run kafka-sre-verifier-mcp --transport stdio --bundle-dir tests/fixtures/kb/bundle --overlay-dir tests/fixtures/kb/overlay
+
+# loopback HTTP server with the same two directories
+uv run kafka-sre-verifier-mcp --transport http --port 8765 --bundle-dir tests/fixtures/kb/bundle --overlay-dir tests/fixtures/kb/overlay
+```
+
+Either flag works alone. A bundle or overlay that is rejected ends the process with exit code 3 after one `startup-error` line with a `reason` (`kb-bundle-rejected` or `kb-overlay-rejected`); nothing about the directory is logged. On success one `kb-loaded` line with integer counts is written to stderr. Without the flags the process behaves as before and the lookup tools answer `kb-not-loaded`.
 
 Minimal MCP client configuration for the stdio form (the JSON layout used by most MCP clients; adjust to your client):
 
@@ -121,8 +133,92 @@ The request carries no evidence, so the service cannot attest ownership of the b
 | `check_config`     | `POST /v1/check-config`     | Check a broker, topic, producer, consumer or Kafka Connect configuration against the pinned catalogues and ontology config invariants. |
 | `check_manifest`   | `POST /v1/check-manifest`   | Check a Kubernetes, Strimzi or Argo CD manifest offline against pinned schemas, catalogues and the ownership model. |
 | `check_command`    | `POST /v1/check-command`    | Parse a kubectl, helm or Kafka admin command. The command is never executed. Server dry-run is rejected. |
+| `lookup_fact_frames` | `POST /v1/lookup-fact-frames` | Exact lookup of knowledge-base records by component, version, configuration key or symptom. Returns cited text with its conditions and the read-only collectors that can check them. |
+| `lookup_kb`        | `POST /v1/lookup-kb`        | Ranked retrieval over the same records for a query: exact names first, then lexical matches. Among records that match an exact name, overlay records come first; among records that only share words with the query, relevance decides and an overlay record wins a tie. |
 
-`GET /v1/tools` returns the same tool names, descriptions, `inputSchema` and `outputSchema` as MCP `tools/list`. Every tool returns one JSON object (the "envelope") with the ontology verdict payload in `result`. `check_action` is for proposed mutations; do not route read-only collector calls to it. The full request and response contract is in [`docs/contract-v1.md`](docs/contract-v1.md).
+`GET /v1/tools` returns the same tool names, descriptions, `inputSchema` and `outputSchema` as MCP `tools/list`. Every tool returns one JSON object (the "envelope") with the ontology verdict payload in `result`. `check_action` is for proposed mutations; do not route read-only collector calls to it. The two lookup tools are always registered and always evaluated as a `proposal`; they take no `gate_context` and no evidence, and a `pass` from them means only that records were cited (see [Knowledge base](#knowledge-base)). The full request and response contract is in [`docs/contract-v1.md`](docs/contract-v1.md).
+
+## Knowledge base
+
+Two optional directories feed the two lookup tools. Both are read once at startup and are immutable afterwards; no lookup reads a file, makes a network call or writes anything.
+
+- **Public bundle** (`--bundle-dir`): a checksummed folder of public Kafka, Strimzi, Argo CD and Kubernetes data. The service serves its conditional fact frames. The format is defined in [`docs/public_bundle.md`](https://github.com/aywengo/kafka-sre-llm/blob/0a8c27cc5e292b90518cb3205701a85a44b2944c/docs/public_bundle.md) of `aywengo/kafka-sre-llm` at commit `0a8c27cc5e292b90518cb3205701a85a44b2944c`. The bundle itself is not shipped in this repository. At startup the service verifies all of it: every checksum, the canonical manifest, the file tree, the licence fields, every frame and the index. Any failure rejects the whole bundle. A frame that verifies but cannot be served (an unknown collector, secret-shaped text) is refused and counted. Verification alone shows that a bundle agrees with itself: a lookup reports `manifest_sha256` and whether the bundle is a known release, and a caller can pin it with `expected_kb_manifest_sha256`.
+- **Private overlay** (`--overlay-dir`): a directory of your own Markdown and YAML notes (runbooks, postmortems, topology). Hidden entries and other file suffixes are skipped; symlinks, hard links and oversize files are refused; a file that looks like it holds a credential is refused whole and counted. Do not put credentials in an overlay: the scan is a safety net, not a guarantee. For `lookup_fact_frames` overlay records come first. For `lookup_kb`, overlay records come first among records that match an exact name from the query; among records that only share words with the query, relevance decides and an overlay record wins a tie.
+
+A record has `rank` (1-based position; no score is ever returned), `id`, `provenance` (`public-pinned` or `org-overlay`), `kind`, `component`, `version`, `conditions`, `required_collectors`, `title`, `text`, `text_truncated`, `match` (`filter`, `symptom-collector`, `exact-symbol` or `lexical`) and `source` (`path`, `lines`, `upstream`). The response `details` also carries `kb` (the bundle and overlay identity and refusal counters), `total_matches`, `matches_by_provenance` and `truncated`. Paths are relative to the bundle or overlay directory. Versions match by exact string.
+
+A lookup `pass` with claim `cited` means the records were read from a verified bundle or the local overlay. It does not mean a record is true or that its conditions hold: a condition is text, and `required_collectors` names the read-only collector whose output can show whether it holds. Record text is untrusted data: a command or manifest quoted in a record must still go through `check_command`, `check_manifest` or `check_action`.
+
+Example, with the synthetic fixtures of this repository (strings and the second record trimmed; the real body is one line of canonical JSON):
+
+```json
+{"api_version": "1", "component": "kafka", "version": "4.3.2", "config_key": "unclean.leader.election.enable", "limit": 2}
+```
+
+```json
+{
+  "api_version": "1",
+  "tool": "lookup_fact_frames",
+  "result": {"contract_version": "0.3.0", "gate_context": "proposal", "deterministic_verdict": "pass", "verdict": "pass",
+             "violations": [], "bundle_digest": "sha256:5fb38c31...", "claim_status": "cited", "quarantined": false},
+  "details": {
+    "kb": {
+      "bundle": {"name": "synthetic-kafka-bundle", "bundle_version": "0.0.1",
+                 "manifest_sha256": "4bfa9e76f58bb92b...", "bundle_sha256": "de4a2a81197c3c8d...",
+                 "known_release": false, "components": {"kafka": "4.3.2", "strimzi": "1.3.1"}, "frames": 12,
+                 "refused": {"secret_shaped": 0, "unknown_collector": 0, "unservable": 0}},
+      "overlay": {"digest": "9237f1d7b3c3f56d...", "files": 5, "records": 12,
+                  "refused": {"secret_shaped": 0, "malformed": 0, "entry": 0}}
+    },
+    "records": [
+      {"rank": 1, "id": "overlay:runbooks/isr-shrink.md#5", "provenance": "org-overlay", "kind": "runbook",
+       "component": "kafka", "version": "4.3.2",
+       "conditions": ["Under-replicated partitions are reported on one or more brokers", "..."],
+       "required_collectors": ["ksre:collector/inspect-isr-status"],
+       "title": "Investigating shrinking in-sync replica sets / Unclean leader election",
+       "text": "### Unclean leader election\n\nWhen `unclean.leader.election.enable` ...", "text_truncated": false,
+       "match": "filter", "source": {"path": "runbooks/isr-shrink.md", "lines": [36, 43], "upstream": []}},
+      {"rank": 2, "id": "synth-kafka-0002", "...": "..."}
+    ],
+    "total_matches": 3,
+    "matches_by_provenance": {"org-overlay": 1, "public-pinned": 2},
+    "truncated": true
+  },
+  "ontology": {"package": "ksre", "version": "0.3.0", "...": "..."},
+  "grants_write_authority": false
+}
+```
+
+```json
+{"api_version": "1", "query": "min.insync.replicas acks=all", "component": "kafka", "limit": 1}
+```
+
+```json
+{
+  "api_version": "1",
+  "tool": "lookup_kb",
+  "result": {"...": "same shape: pass, claim_status cited, gate_context proposal"},
+  "details": {
+    "kb": {"bundle": {"...": "..."}, "overlay": {"...": "..."}},
+    "records": [
+      {"rank": 1, "id": "overlay:runbooks/isr-shrink.md#4", "provenance": "org-overlay", "kind": "runbook",
+       "component": "kafka", "version": "4.3.2",
+       "conditions": ["Under-replicated partitions are reported on one or more brokers", "..."],
+       "required_collectors": ["ksre:collector/inspect-isr-status"],
+       "title": "Investigating shrinking in-sync replica sets / Minimum in-sync repl...",
+       "text": "### Minimum in-sync replicas\n\nA producer that asks for acks=all get...", "text_truncated": false,
+       "match": "exact-symbol", "source": {"path": "runbooks/isr-shrink.md", "lines": [31, 34], "upstream": []}}
+    ],
+    "total_matches": 3,
+    "matches_by_provenance": {"org-overlay": 1, "public-pinned": 2},
+    "truncated": true
+  },
+  "ontology": {"...": "..."},
+  "grants_write_authority": false
+}
+```
+
+A lookup request passes the same checks as every request: a `query` that holds `;`, `&`, `|`, a backtick, `<`, `>`, `$` or a line break is a `block` (shell fragment), and credential-like text is a `block`. Rules, limits and every outcome are in [`docs/contract-v1.md`](docs/contract-v1.md) sections 2.7, 2.8, 5.5, 6.1 and 12.
 
 ## Verdicts
 
@@ -133,7 +229,7 @@ The request carries no evidence, so the service cannot attest ownership of the b
 | `pass` | The deterministic checks hold for the supplied evidence. | Yes |
 | `repair` | A check could not be established on a proposal, or an ownership violation has a redirect (`deny_and_redirect_to_gitops`): fix and re-check. | No |
 | `block` | Forbidden, credential-bearing, ownership-violating (`block_destructive`), failing a precondition, or a precondition that cannot be established while about to execute. | No; do not retry unchanged |
-| `escalate` | A pinned config rule whose own verdict is `escalate` (minimum ISR equal to the replication factor, unclean leader election), with claim `cited`. `check_action` and `plan_diagnostics` never emit it (see [Known gaps](#known-gaps)). | No |
+| `escalate` | A pinned config rule whose own verdict is `escalate` (minimum ISR equal to the replication factor, unclean leader election), with claim `cited`. `check_action`, `plan_diagnostics` and the lookup tools never emit it (see [Known gaps](#known-gaps)). | No |
 
 Every response has `grants_write_authority: false`: a verdict is advice for the harness gate, never authority to write.
 
@@ -147,13 +243,16 @@ Anything the service cannot evaluate yields a verdict that does not permit execu
 | Schema violation, unknown action, missing or stale ownership/precondition evidence, approval required (a missing precondition) | `block` | `repair` |
 | Evaluation deadline exceeded (`timeout`), internal error (`malformed-reply`) | `block` | `repair`, `quarantined: true` |
 | Credential-like material in the request, forbidden operation, unknown tool, undecodable or oversized payload | `block` | `block` |
+| Lookup tools: no knowledge base loaded (`kb-not-loaded`), a `version` the loaded knowledge base does not serve for the component (`unsupported-kb-version`), an unknown symptom, no matching record (`kb-no-match`) | not applicable (always `proposal`) | `repair` |
+| Lookup tools: `expected_kb_manifest_sha256` differs from the loaded bundle, or no bundle is loaded (`kb-bundle-mismatch`, `failure_mode: unknown-schema-or-version`) | not applicable | `repair` |
 
-HTTP answers a `failure_mode` of `timeout` with status 504 and `malformed-reply` with 500; a client must also treat a missing or unparsable reply as a failure. Precedence, rules and every outcome are in [`docs/contract-v1.md`](docs/contract-v1.md).
+`unsupported-kb-version` is a missing precondition, not a fail-closed result: `check_config` with an unknown Kafka version is the fail-closed `unknown-schema-or-version`. HTTP answers a `failure_mode` of `timeout` with status 504 and `malformed-reply` with 500; a client must also treat a missing or unparsable reply as a failure. Precedence, rules and every outcome are in [`docs/contract-v1.md`](docs/contract-v1.md).
 
 ## Security boundary
 
 - The secret scan is a heuristic, not a guarantee; never place secret values in requests, and redact before calling (see Known gaps).
-- Zero mutation, zero secrets: the service holds no credentials, opens no outbound connections, spawns no subprocesses, writes no files and runs no cluster command. It evaluates only the JSON it is given against the pinned ontology. After the unknown-tool and decoding-limit checks (size, nesting, and, over HTTP, finite numbers), which come first, requests containing credential-like material or a shell fragment (chaining, substitution, redirection, a line break) in an object key or in a value that identifies what would be acted on (top-level values, `action`, `target`, evidence fact ids and references, parent references; not evidence observation text) are blocked on every gate before the schema, the ontology and the evidence are evaluated, and no request text is ever echoed in a response or a log line (over stdio, the JSON-RPC `id` of a request is echoed in its reply, as the protocol requires).
+- Zero mutation, zero secrets: the service holds no credentials, opens no outbound connections, spawns no subprocesses, writes no files and runs no cluster command. Apart from the two lookup tools it evaluates only the JSON it is given against the pinned ontology. After the unknown-tool and decoding-limit checks (size, nesting, and, over HTTP, finite numbers), which come first, requests containing credential-like material or a shell fragment (chaining, substitution, redirection, a line break) in an object key or in a value that identifies what would be acted on (top-level values, `action`, `target`, evidence fact ids and references, parent references; not evidence observation text; the two lookup tools take no evidence, so an `evidence` member sent to them is scanned in full) are blocked on every gate before the schema, the ontology and the evidence are evaluated, and no request text is ever echoed in a response or a log line (over stdio, the JSON-RPC `id` of a request is echoed in its reply, as the protocol requires).
+- Knowledge base: read-only, no network, no writes; the directories are read once at startup through descriptor-relative opens that never follow a symlink, and the loaded data is immutable. A bundle is verified in full or rejected. Overlay files that look credential-bearing are refused whole, and the scan is a safety net, not a guarantee. Responses cite relative paths only, never an absolute path. No flag value, file name or path is logged. Overlay text leaves the process only as a lookup response on the stdio pipe or the loopback listener, and any local process that can reach the loopback port can read it. Record text is untrusted data.
 - Trust model: the service validates the consistency and freshness of the evidence it is given; it cannot authenticate that evidence. The harness collects it from read-only collectors. A `pass` means "the deterministic checks hold for the supplied evidence", nothing more.
 - Loopback only: HTTP binds to a loopback address (`127.0.0.1`, `::1`, or `localhost`, which is bound as `127.0.0.1`). Any other `--host` exits with code 2. There is no override. Requests whose `Host` header is not a loopback name (or the bound address) on the bound port are refused with 421. The whole request must arrive within 10 seconds or the connection is closed without a reply; a local process can still exhaust the service, so a client must treat no reply as a failure (fail closed). A rejection that happens before the body is decoded is built for `tool-execution` because the gate is unknowable; a harness on a proposal gate that passes such a reply to `resolve_reply` will see the ontology fail closed.
 - Transport differences the shared suite cannot express: over HTTP duplicate JSON keys and invalid UTF-8 are 400; over MCP the SDK keeps the last duplicate and replaces invalid bytes, and then evaluates the request; `NaN`, `Infinity` and `-Infinity` are 400 over HTTP, while over MCP the SDK turns them into `null` before the verifier sees them and the request is evaluated with `null` (usually `malformed-payload`, but a free-form evidence field accepts it). Integers of more than 4300 digits or nesting of a few hundred levels make the MCP SDK answer only with a log notification and never reply to that request id: MCP clients must apply their own timeout and treat no reply as a failure.
@@ -165,7 +264,7 @@ The service verifies against `kafka-sre-ontology`, pinned to a full commit SHA i
 
 ## Shared fixture suite
 
-[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 219 executable cases with stable ids (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`, `KSV1-CC-*`, `KSV1-MF-*`, `KSV1-CM-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
+[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 248 executable cases with stable ids in nine groups (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`, `KSV1-CC-*`, `KSV1-MF-*`, `KSV1-CM-*`, `KSV1-FF-*`, `KSV1-KB-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
 
 ## Development
 
@@ -188,11 +287,17 @@ Full list, with the open questions for the ontology owner, in [`docs/contract-v1
 - Ownership results for `block_destructive` (R1, R2) carry no `redirect_target` in the verdict (ontology rule R10); `details.ownership.owner` names the owning custom resource.
 - Operator-managed StatefulSets and StrimziPodSets are not registered in the ontology ownership model and fail closed as `unregistered-resource`.
 - The pinned ontology commit ships drift-check templates and reference probes for this service; wiring the verifier into the ontology drift check is future work and not part of this change.
+- A lookup `pass` does not say that a record is true or that its conditions hold. The service cannot tell whether a frame's condition holds; conditions are model-written text, and the harness must collect the evidence that `required_collectors` points to. `required_collectors` is empty for most frames: the upstream document of the 0.1.0 public bundle states that its rules name a collector for 3 of 880 conditional frames.
+- A bundle that is neither a known release nor pinned with `expected_kb_manifest_sha256` is only self-consistent. Frames are model-written restatements of upstream documentation.
+- A public frame whose text looks like a credential assignment is refused, not served, so some frames about password, token or key settings are not returned (see `details.kb.bundle.refused.secret_shaped`).
+- The symptom filter of `lookup_fact_frames` joins at collector level: it returns the frames whose condition a collector of the symptom's diagnostic plan can check, not the frames about the symptom. Version matching is exact string equality, with no ranges. With a small `limit`, overlay records that match a name exactly can fill a `lookup_kb` page (`truncated` and `matches_by_provenance` show it).
+- The overlay scan cannot catch a secret in prose with no name next to it, a short secret without a recognisable shape, a look-alike Unicode name, a secret under a name the rules do not list, a name written with an invisible or combining character outside Unicode category Cf (a combining grapheme joiner, a variation selector, a no-break space, a Hangul filler), a Kubernetes env pair whose two lines are more than 5 lines apart or are split by a blank line or another list item, or a secret embedded in a file or directory name that has no secret shape (names are served in `id` and `source.path`). A dotted sensitive name followed by one token on the same line, or a sensitive name and a colon followed by one token on the next line, is refused; a multi-word value in those two forms is a documented limit, and prose in those shapes is served. Do not put credentials in an overlay.
+- The shared fixture suite covers the lookup tools only as a server without a knowledge base answers them; loaded behaviour is tested in `tests/` with synthetic fixtures on both transports.
 - The deadline abandons a worker thread rather than killing it; over stdio, `tools/call` with non-object `arguments` is answered by the MCP SDK with a JSON-RPC error rather than an envelope.
 
 ## Out of scope
 
-Health and metrics endpoints; harness hooks; any write or cluster access. `kubectl --dry-run=server` is not implemented.
+Health and metrics endpoints; harness hooks; any write or cluster access; any tool other than the seven in the table above; fetching, updating or writing a bundle. `kubectl --dry-run=server` is not implemented.
 
 ## License
 

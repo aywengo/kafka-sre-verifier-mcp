@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from fixture_support import MARKERS, assert_envelope_sane
 from ksre_verifier.core import Verifier
 from ksre_verifier.envelope import canonical_json
@@ -285,6 +287,152 @@ def test_yaml_secret_keys_are_scanned_after_parsing():
         body = canonical_json(env)
         for marker in MARKERS:
             assert marker not in body
+
+
+# Unparseable YAML (a duplicate key) carrying a credential shape assembled at run time.
+_BROKEN_YAML = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n  name: other\n"
+_RAW_SECRET_SHAPES = {
+    "pem-header": "-----" + "BEGIN " + "RSA PRIV" + "ATE KEY" + "-----",
+    "jwt": ".".join(["ey" + "J" + "hbGciOiJub25l", "c3ludGhldGljLXBheWxvYWQ", "c3ludGhldGljLXNpZw"]),
+    "password-assignment": "pass" + "word" + "=" + "x",
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("shape", sorted(_RAW_SECRET_SHAPES))
+def test_raw_secret_in_unparseable_yaml_blocks_before_the_parse(shape, gate):
+    text = _BROKEN_YAML + "# " + _RAW_SECRET_SHAPES[shape] + " " + MARKERS[3] + "\n"
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["gate_context"] == (gate or "tool-execution")
+    assert env["result"]["verdict"] == "block"
+    assert env["result"]["claim_status"] == "unverified"
+    assert _rules(env) == ["ksre:forbidden-operation/credential-in-arguments"] * len(_rules(env)) != []
+    body = canonical_json(env)
+    assert MARKERS[3] not in body and _RAW_SECRET_SHAPES[shape] not in body
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_unparseable_yaml_without_a_secret_is_still_malformed(gate):
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": _BROKEN_YAML}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["verdict"] == ("repair" if gate else "block")
+    assert env["result"]["violations"][0]["rule"].endswith("malformed-payload")
+
+
+# Unparseable YAML that only names a Secret kind next to the word ``metadata`` is malformed, as before the raw scan.
+_NAMES_A_SECRET_UNPARSEABLE = {
+    "two-documents": "apiVersion: v1\nkind: Secret\nmetadata: {name: a}\n---\nkind: X\n",
+    "duplicate-key": "k: v\nk: w\nkind: Secret\nmetadata: {}\n",
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("name", sorted(_NAMES_A_SECRET_UNPARSEABLE))
+def test_unparseable_yaml_that_names_a_secret_kind_is_malformed_not_a_credential(name, gate):
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": _NAMES_A_SECRET_UNPARSEABLE[name]}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["verdict"] == ("repair" if gate else "block")
+    assert [v["rule"] for v in env["result"]["violations"]] == ["verifier:rule/malformed-payload"]
+    assert env["result"]["violations"][0]["subject"] == "/manifest_yaml"
+
+
+# Name-only text on the raw text of an unparseable manifest is not a credential: only the string rules (PEM, URL
+# userinfo, Bearer value, inline password, JWT) apply there, as on main without the embedded-manifest rule.
+_NAME_ONLY_RAW_TEXT = {
+    "token-assignment": "to" + "ken: " + MARKERS[3],
+    "api-key-assignment": "api" + "Key = " + MARKERS[3],
+    "cloud-key-prefix": "AK" + "IA" + "A1B2C3D4E5F6G7H8",
+    "env-pair": "- name: API_" + "TOKEN\n  value: " + MARKERS[3],
+    "null-key-then-separator": "api" + "key: null\n---\nkind: X",
+    "empty-key-then-document-marker": "to" + "ken:\n---\nkind: X",
+    "flag-token-file": "args: [--to" + "ken-file=/etc/ca/token]",
+    "long-mixed-case-ca-bundle": "caBundle: " + ("aB3" * 40)[:120],
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("shape", sorted(_NAME_ONLY_RAW_TEXT))
+def test_name_only_text_in_unparseable_yaml_is_malformed_not_a_credential(shape, gate):
+    text = _BROKEN_YAML + _NAME_ONLY_RAW_TEXT[shape] + "\n"
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["verdict"] == ("repair" if gate else "block")
+    assert [v["rule"] for v in env["result"]["violations"]] == ["verifier:rule/malformed-payload"]
+    assert MARKERS[3] not in canonical_json(env)
+
+
+_BLOCKING_RAW_TEXT = {
+    "userinfo": "url: https:" + "//" + "someone" + ":" + "pw" + "@" + "example.com/path",
+    "bearer": "h: Bea" + "rer " + "A" * 20,
+    "password": "pass" + "word: " + MARKERS[3],
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("shape", sorted(_BLOCKING_RAW_TEXT))
+def test_string_rule_shapes_in_unparseable_yaml_still_block(shape, gate):
+    text = _BROKEN_YAML + _BLOCKING_RAW_TEXT[shape] + "\n"
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["verdict"] == "block" and env["result"]["claim_status"] == "unverified"
+    assert _rules(env) == ["ksre:forbidden-operation/credential-in-arguments"] * len(_rules(env)) != []
+    assert MARKERS[3] not in canonical_json(env)
+
+
+_NAMES = ["token", "keyPass", "tokenEndpointUri", "apiKey", "client_secret", "tls.key", "authorization", "secretName", "bypass", "DB_PASS"]
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_no_name_only_assignment_other_than_the_inline_password_form_blocks_on_raw_text(name):
+    text = name + ": " + MARKERS[3] + "\nk: v\nk: w\n"
+    env = Verifier().evaluate("check_manifest", {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text})
+    assert _rules(env) == ["verifier:rule/malformed-payload"], name
+
+
+def test_the_raw_text_scan_does_not_change_other_arguments_or_the_default_string_rule():
+    from ksre_verifier import secret_scan
+
+    manifest = "kind: " + "Sec" + "ret\nmetadata: {}\n"
+    assert secret_scan.string_rule(manifest) == "embedded-secret-manifest"
+    assert secret_scan.string_rule(manifest, embedded_manifest=False) is None
+    assert secret_scan.scan({"manifest_yaml": manifest, "x": manifest}, raw_text_key="manifest_yaml") is not None
+    assert secret_scan.scan({"x": manifest}, raw_text_key="manifest_yaml").path == ("x",)
+    assert secret_scan.scan({"manifest_yaml": manifest}).rule == "embedded-secret-manifest"
+
+
+_ARGO_IGNORE_SECRET = (
+    "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: demo\n  namespace: argocd\n"
+    "spec:\n  ignoreDifferences:\n  - group: \"\"\n    kind: Secret\n    jsonPointers:\n    - /data\n"
+)
+_EMPTY_SECRET = "apiVersion: v1\nkind: Secret\nmetadata:\n  name: ca\n  namespace: kafka\n"
+_MAIN_RESULT = {  # (verdict on tool-execution, verdict on proposal, rule names) as before the raw-scan change
+    "argo": ("block", "repair", ["invalid-manifest-field", "invalid-manifest-field"]),
+    "empty-secret": ("pass", "pass", []),
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("name,text", [("argo", _ARGO_IGNORE_SECRET), ("empty-secret", _EMPTY_SECRET)])
+def test_parseable_manifest_that_mentions_a_secret_kind_is_not_a_credential(name, text, gate):
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    tool_verdict, proposal_verdict, rules = _MAIN_RESULT[name]
+    assert "ksre:forbidden-operation/credential-in-arguments" not in _rules(env)
+    assert env["result"]["verdict"] == (proposal_verdict if gate else tool_verdict)
+    assert [r.rsplit("/", 1)[-1] for r in _rules(env)] == rules
 
 
 def test_live_secret_reads_are_secret_read_and_ownership_matches_the_api_group():

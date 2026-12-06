@@ -139,7 +139,7 @@ def _scan_evidence(node: Any, path: tuple[Any, ...]) -> tuple[Any, ...] | None:
     return None
 
 
-def shell_fragment_path(arguments: Any) -> tuple[Any, ...] | None:
+def shell_fragment_path(arguments: Any, yaml_exempt: bool = False, full_evidence: bool = False) -> tuple[Any, ...] | None:
     """Raw path of the first object key or in-scope string value that carries a shell fragment, else ``None``.
 
     Scope (contract 4.2): every object key anywhere; string values everywhere except the observation
@@ -148,13 +148,20 @@ def shell_fragment_path(arguments: Any) -> tuple[Any, ...] | None:
     type is scanned in full. Depth first in insertion order; a key is checked before the value below
     it, and a path that ends in an object key points at that key. Recursion is bounded: the request
     has already passed the decoding limits (nesting depth 32). Every segment is sanitised before use.
+
+    A top-level string ``manifest_yaml`` is exempt from the raw check only when ``yaml_exempt`` is true,
+    which the caller sets for ``check_manifest`` alone. Without it the value is scanned like any string.
+
+    The observation scope above applies to a top-level ``evidence`` value of every tool, except when
+    ``full_evidence`` is true, which the caller sets for the two lookup tools (they take no evidence): there
+    ``evidence`` is an unexpected member and is scanned in full like any other value.
     """
     if not isinstance(arguments, dict):
         return _scan_all(arguments, ())
     for key, child in arguments.items():
         if _key_hit(key, False):
             return (key,)
-        if key == "manifest_yaml" and isinstance(child, str):
+        if yaml_exempt and key == "manifest_yaml" and isinstance(child, str):
             # Line breaks and YAML punctuation (& anchors, | block scalars) are not a command.
             # Keys and values of the parsed document still are. An unparseable document is not a
             # shell fragment; the manifest stage rejects it as malformed.
@@ -163,7 +170,7 @@ def shell_fragment_path(arguments: Any) -> tuple[Any, ...] | None:
             parsed = parse_manifest_yaml(child)
             found = None if parsed is None else document_shell_fragment(parsed, (key,))
         else:
-            found = _scan_evidence(child, (key,)) if key == "evidence" else _scan_all(child, (key,))
+            found = _scan_evidence(child, (key,)) if key == "evidence" and not full_evidence else _scan_all(child, (key,))
         if found is not None:
             return found
     return None

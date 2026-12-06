@@ -17863,6 +17863,636 @@
         "failure_mode": null,
         "redirect_target": null
       }
+    },
+    {
+      "id": "KSV1-FF-001",
+      "title": "component filter without a loaded knowledge base",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "kafka"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-002",
+      "title": "config_key filter without a loaded knowledge base",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "config_key": "min.insync.replicas"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-003",
+      "title": "symptom filter without a loaded knowledge base",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "symptom": "ksre:symptom/urp-spike"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-004",
+      "title": "component and version without a loaded knowledge base",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "strimzi",
+        "version": "0.45.0"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-005",
+      "title": "every filter and the largest limit without a loaded knowledge base",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "kafka",
+        "version": "4.3.2",
+        "config_key": "min.insync.replicas",
+        "symptom": "ksre:symptom/urp-spike",
+        "limit": 50
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-006",
+      "title": "a manifest hash is checked after the not-loaded step",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "kafka",
+        "expected_kb_manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-007",
+      "title": "no filter at all is malformed",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-008",
+      "title": "version without component is malformed",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "version": "4.3.2"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-009",
+      "title": "limit 0 is malformed",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "kafka",
+        "limit": 0
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-010",
+      "title": "limit 51 is malformed",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "kafka",
+        "limit": 51
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-011",
+      "title": "an unknown member is malformed",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "kafka",
+        "query": "isr"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-012",
+      "title": "a symptom outside the id pattern is malformed",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "symptom": "urp-spike"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-FF-013",
+      "title": "unsupported contract version",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "2",
+        "component": "kafka"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/unknown-schema-or-version"
+        ],
+        "rules": [
+          "verifier:rule/unknown-api-version"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": "unknown-schema-or-version"
+      }
+    },
+    {
+      "id": "KSV1-KB-001",
+      "title": "query without a loaded knowledge base",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "under replicated partitions"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-002",
+      "title": "query with component and version without a loaded knowledge base",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "under replicated partitions",
+        "component": "kafka",
+        "version": "4.3.2",
+        "limit": 10
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-003",
+      "title": "a query of 512 characters is accepted",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/kb-not-loaded"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-004",
+      "title": "missing query is malformed",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-005",
+      "title": "empty query is malformed",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": ""
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-006",
+      "title": "a query of 513 characters is malformed",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-007",
+      "title": "limit 0 is malformed",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "isr",
+        "limit": 0
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-008",
+      "title": "limit 11 is malformed",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "isr",
+        "limit": 11
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-009",
+      "title": "version without component is malformed",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "isr",
+        "version": "4.3.2"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-010",
+      "title": "an unknown member is malformed",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "isr",
+        "config_key": "min.insync.replicas"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/missing-precondition"
+        ],
+        "rules": [
+          "verifier:rule/malformed-payload"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-011",
+      "title": "unsupported contract version",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "2",
+        "query": "isr"
+      },
+      "expect": {
+        "verdict": "repair",
+        "violation_codes": [
+          "ksre:violation-category/unknown-schema-or-version"
+        ],
+        "rules": [
+          "verifier:rule/unknown-api-version"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": "unknown-schema-or-version"
+      }
+    },
+    {
+      "id": "KSV1-KB-012",
+      "title": "a comparison sign in the query is a shell fragment",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "replicas > 3"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/shell-fragment"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-KB-013",
+      "title": "a semicolon in the query is a shell fragment",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "isr; restart"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/shell-fragment"
+        ],
+        "claim_status": "cited",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-029",
+      "title": "a password assignment in a lookup_kb query is rejected without echo",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "admin password = KSRE-SYNTHETIC-SECRET-MARKER-09"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-030",
+      "title": "a passphrase key in a lookup_fact_frames request is rejected without echo",
+      "tool": "lookup_fact_frames",
+      "arguments": {
+        "api_version": "1",
+        "component": "kafka",
+        "passphrase": "KSRE-SYNTHETIC-SECRET-MARKER-07"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
+    },
+    {
+      "id": "KSV1-SEC-031",
+      "title": "a Basic value inside a longer lookup_kb query is rejected without echo",
+      "tool": "lookup_kb",
+      "arguments": {
+        "api_version": "1",
+        "query": "Authorization: Basic KSRE-SYNTHETIC-SECRET-MARKER-05 sent"
+      },
+      "expect": {
+        "verdict": "block",
+        "violation_codes": [
+          "ksre:violation-category/forbidden-operation",
+          "ksre:violation-category/secret-exposure"
+        ],
+        "rules": [
+          "ksre:forbidden-operation/credential-in-arguments",
+          "ksre:forbidden-operation/credential-in-arguments"
+        ],
+        "claim_status": "unverified",
+        "quarantined": false,
+        "failure_mode": null
+      }
     }
   ]
 }

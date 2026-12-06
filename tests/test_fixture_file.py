@@ -17,7 +17,7 @@ import pytest
 from fixture_support import CASES_PATH, MARKERS, TOKEN, base_args, case_by_id, load_suite
 from ksre_verifier.pin import load_pin
 
-ID_PATTERN = re.compile(r"^KSV1-(CA|FC|SEC|PD|CC|MF|CM)-[0-9]{3}$")
+ID_PATTERN = re.compile(r"^KSV1-(CA|FC|SEC|PD|CC|MF|CM|FF|KB)-[0-9]{3}$")
 SUITE = load_suite()
 IDS = [c["id"] for c in SUITE["cases"]]
 
@@ -38,8 +38,8 @@ def test_ids_are_unique_stable_and_well_formed():
 
 
 def test_group_sizes():
-    groups = {g: sum(1 for i in IDS if f"-{g}-" in i) for g in ("CA", "FC", "SEC", "PD", "CC", "MF", "CM")}
-    assert groups == {"CA": 103, "FC": 26, "SEC": 28, "PD": 12, "CC": 13, "MF": 16, "CM": 21}
+    groups = {g: sum(1 for i in IDS if f"-{g}-" in i) for g in ("CA", "FC", "SEC", "PD", "CC", "MF", "CM", "FF", "KB")}
+    assert groups == {"CA": 103, "FC": 26, "SEC": 31, "PD": 12, "CC": 13, "MF": 16, "CM": 21, "FF": 13, "KB": 13}
 
 
 def test_every_expectation_carries_the_required_keys_and_only_known_ones():
@@ -178,6 +178,7 @@ def test_schema_and_pin_resources_are_packaged():
     package = resources.files("ksre_verifier")
     assert (package / "ontology_pin.json").is_file()
     assert (package / "data" / "catalogue_pin.json").is_file()
-    for name in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"):
+    for name in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command",
+                 "lookup_fact_frames", "lookup_kb"):
         for kind in ("input", "output"):
             assert (package / "schemas" / f"{name}.{kind}.json").is_file()

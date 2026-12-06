@@ -1,0 +1,7 @@
+title: Cluster topology of the example environment
+kind: topology
+component: kubernetes
+version: "v1.37.2"
+conditions:
+  - The pods of the example-cluster are scheduled unevenly
+body: The example-cluster runs three broker pods and three controller pods, spread over three availability zones.

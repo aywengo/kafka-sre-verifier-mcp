@@ -1,0 +1,205 @@
+{
+ "artifacts": [
+  {
+   "bytes": 11357,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "LICENSE",
+   "role": "licence",
+   "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  {
+   "bytes": 157,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "NOTICE",
+   "role": "notice",
+   "sha256": "b4f072cb44fe54b552f1b63ce9abb71290843d1e6f9f3e72091925d3c81bd57e"
+  },
+  {
+   "bytes": 249,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "catalogues/kafka_config.json",
+   "role": "catalogue",
+   "sha256": "8742f4c9ea675962dfb65127acadb13c0ec54e6a310e1c63529e9b84108fb98c"
+  },
+  {
+   "bytes": 999,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "facts/fact-frame.schema.json",
+   "role": "frame_schema",
+   "sha256": "492ad293999200557f10f95a1d0ae0bb0ef4021f6d26eeb222671de8a8ab9032"
+  },
+  {
+   "bytes": 4195,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "facts/fact_frames.kafka.jsonl",
+   "role": "fact_frames",
+   "sha256": "456c5d9c53905228122ca4f7fe4e182d0ad40aab40cbda5fd4ffbb23bd4f1192"
+  },
+  {
+   "bytes": 2177,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "facts/fact_frames.strimzi.jsonl",
+   "role": "fact_frames",
+   "sha256": "6bf1a7780c60d48f670a8bc0c3ab886fa8692eb9d7b879f810f1a1989ba1f8f6"
+  },
+  {
+   "bytes": 1456,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "facts/kb_index.json",
+   "role": "kb_index",
+   "sha256": "1465b379bd8ecbd6f9961462a4f9a84b97e8420e8cf44382f144c69cdb5747b0"
+  },
+  {
+   "bytes": 80,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "notices/apache-kafka/NOTICE",
+   "role": "upstream_notice",
+   "sha256": "5df6231d663beac76c1c089cf6886d535f708bc6b9d774c175f088a7f9601c48"
+  },
+  {
+   "bytes": 172,
+   "licences": [
+    "Apache-2.0"
+   ],
+   "path": "schemas/strimzi/kafkas.kafka.strimzi.io.json",
+   "role": "schema_slice",
+   "sha256": "1224ce9d8b957360a254d8f3367883c91d1c3e11c964d175b16060fc1f0e47c4"
+  }
+ ],
+ "bundle_sha256": "de4a2a81197c3c8daed368f429828f48c3f15806c9e5e31f9f306e541fa70290",
+ "bundle_version": "0.0.1",
+ "content_sources": {
+  "apache-kafka": {
+   "artifacts": [
+    "catalogues/kafka_config.json",
+    "facts/fact_frames.kafka.jsonl",
+    "notices/apache-kafka/NOTICE"
+   ],
+   "commit": "1111111111111111111111111111111111111111",
+   "licence": "Apache-2.0",
+   "ref": "4.3.2",
+   "repo": "https://github.com/apache/kafka.git"
+  },
+  "strimzi": {
+   "artifacts": [
+    "facts/fact_frames.strimzi.jsonl",
+    "schemas/strimzi/kafkas.kafka.strimzi.io.json"
+   ],
+   "commit": "2222222222222222222222222222222222222222",
+   "licence": "Apache-2.0",
+   "ref": "1.3.1",
+   "repo": "https://github.com/strimzi/strimzi-kafka-operator.git"
+  }
+ },
+ "counts": {
+  "argocd_crds": 0,
+  "artifacts": 9,
+  "catalogues": 1,
+  "conditional_frames": 6,
+  "fact_frames": 12,
+  "frames_with_collector": 5,
+  "kubernetes_definitions": 0,
+  "kubernetes_roots": 0,
+  "schema_slices": 1,
+  "strimzi_crds": 1
+ },
+ "extra_sources": {
+  "kafka-config-pages": {
+   "commit": "5555555555555555555555555555555555555555",
+   "repo": "https://github.com/apache/kafka-site.git",
+   "version": "5555555555555555555555555555555555555555"
+  }
+ },
+ "facts": {
+  "audit": {
+   "bar_after_result_percent": 80,
+   "bar_fixed_beforehand": 8,
+   "bar_met": true,
+   "entries_checked_by": "a synthetic checker",
+   "entries_written_by": "a synthetic writer",
+   "interval_90_percent": [
+    60.0,
+    99.0
+   ],
+   "ok_share_percent": 90.0,
+   "rated_ok": 9,
+   "rated_partial": 1,
+   "rated_wrong": 0,
+   "sample_size": 10,
+   "second_rater_agreed": 5,
+   "second_rater_rerated": 5
+  },
+  "collector_rules_sha256": "4e20015df3ec678f40b3b554591720fe8e01333503d6158bf1727b3fc25816ab",
+  "conditional_frames": 6,
+  "dataset": {
+   "repo": "synthetic-org/synthetic-fact-entries",
+   "revision": "7777777777777777777777777777777777777777"
+  },
+  "entries_sha256": "e7848f2a20e7cd935eff7e5032fb8c989e55917d77b0eda9e173abae3410337b",
+  "frames": 12,
+  "frames_with_collector": 5,
+  "ontology_collectors_sha256": "e8a280a8e39251a643f6dbb353bf27d78a39643b21632ab569eac28c7238c9eb",
+  "sources": {
+   "apache-kafka": {
+    "commit": "1111111111111111111111111111111111111111",
+    "licence": "Apache-2.0",
+    "repo": "https://github.com/apache/kafka.git"
+   },
+   "strimzi": {
+    "commit": "2222222222222222222222222222222222222222",
+    "licence": "Apache-2.0",
+    "repo": "https://github.com/strimzi/strimzi-kafka-operator.git"
+   }
+  }
+ },
+ "format": "kafka-sre-public-bundle/1",
+ "inputs": {
+  "catalogue_a3_files": {},
+  "catalogue_hash": "438d24d5847690739a41c9a004c712b31c2728c4d276725c10beb78813b07ad4"
+ },
+ "name": "synthetic-kafka-bundle",
+ "ontology": {
+  "slice": "Slice 2",
+  "source_commit": "6666666666666666666666666666666666666666",
+  "source_repository": "https://github.com/aywengo/kafka-sre-ontology",
+  "version": "0.2.0"
+ },
+ "upstream": {
+  "argocd": {
+   "commit": "3333333333333333333333333333333333333333",
+   "repo": "https://github.com/argoproj/argo-cd.git",
+   "version": "v3.6.1"
+  },
+  "kafka": {
+   "commit": "1111111111111111111111111111111111111111",
+   "repo": "https://github.com/apache/kafka.git",
+   "version": "4.3.2"
+  },
+  "kubernetes": {
+   "commit": "4444444444444444444444444444444444444444",
+   "repo": "https://github.com/kubernetes/kubernetes.git",
+   "version": "v1.37.2"
+  },
+  "strimzi": {
+   "commit": "2222222222222222222222222222222222222222",
+   "repo": "https://github.com/strimzi/strimzi-kafka-operator.git",
+   "version": "1.3.1"
+  }
+ }
+}

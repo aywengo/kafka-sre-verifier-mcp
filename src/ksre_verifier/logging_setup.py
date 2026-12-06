@@ -26,9 +26,18 @@ LOG_KEYS = frozenset(
     {
         "ts", "level", "event", "transport", "tool", "verdict", "codes", "request_bytes",
         "duration_ms", "ontology_version", "pin_status", "ontology_commit_verified", "host", "port",
+        "reason", "kb_frames", "kb_frames_refused", "kb_overlay_files", "kb_overlay_records",
+        "kb_overlay_refused_secret", "kb_overlay_refused_malformed", "kb_overlay_refused_entry",
     }
 )
-EVENTS = frozenset({"request", "rejected", "listening", "startup-error"})
+EVENTS = frozenset({"request", "rejected", "listening", "startup-error", "kb-loaded"})
+#: Integer members of the ``kb-loaded`` line.
+KB_COUNT_KEYS = (
+    "kb_frames", "kb_frames_refused", "kb_overlay_files", "kb_overlay_records",
+    "kb_overlay_refused_secret", "kb_overlay_refused_malformed", "kb_overlay_refused_entry",
+)
+#: The only values of ``reason`` (a failed knowledge-base load at startup).
+REASONS = frozenset({"kb-bundle-rejected", "kb-overlay-rejected"})
 TRANSPORTS = frozenset({"stdio", "http"})
 LEVELS = frozenset({"info", "warning", "error"})
 PIN_STATUSES = frozenset(_PIN_STATUSES)
@@ -73,6 +82,14 @@ def log_event(
     ontology_commit_verified: bool | None = None,
     host: str | None = None,
     port: int | None = None,
+    reason: str | None = None,
+    kb_frames: int | None = None,
+    kb_frames_refused: int | None = None,
+    kb_overlay_files: int | None = None,
+    kb_overlay_records: int | None = None,
+    kb_overlay_refused_secret: int | None = None,
+    kb_overlay_refused_malformed: int | None = None,
+    kb_overlay_refused_entry: int | None = None,
 ) -> None:
     """Write one log line. Unknown or unsafe values are dropped, never echoed. Never raises."""
     try:
@@ -94,6 +111,18 @@ def log_event(
         for key, value in (("request_bytes", _int(request_bytes)), ("duration_ms", _int(duration_ms)), ("port", _int(port))):
             if value is not None:
                 record[key] = value
+        counts = (
+            ("kb_frames", kb_frames), ("kb_frames_refused", kb_frames_refused),
+            ("kb_overlay_files", kb_overlay_files), ("kb_overlay_records", kb_overlay_records),
+            ("kb_overlay_refused_secret", kb_overlay_refused_secret),
+            ("kb_overlay_refused_malformed", kb_overlay_refused_malformed),
+            ("kb_overlay_refused_entry", kb_overlay_refused_entry),
+        )
+        for key, value in counts:
+            if _int(value) is not None:
+                record[key] = value
+        if isinstance(reason, str) and reason in REASONS:
+            record["reason"] = reason
         if _version(ontology_version):
             record["ontology_version"] = ontology_version
         if pin_status in PIN_STATUSES:
