@@ -18,7 +18,7 @@ Fine-tuned open-weight LLMs improve SRE reasoning, but weights alone cannot guar
 1. **Deterministic checks block; probabilistic models propose (and optionally flag).**
 2. **Read-only and stateless by design:** checks proposed actions, diagnostic plans, Kafka configuration, manifests and commands against the pinned ontology and the evidence it is handed, and looks up cited knowledge-base records — never mutates clusters, never reads Kubernetes Secrets, holds no credentials, and never runs a cluster command.
 3. **Dual exposure (agent tool + mandatory harness gate):** exposed over stdio MCP so the agent can self-check and repair, and over loopback HTTP so harness hooks enforce the exact same checks even if the model skips tool calls.
-4. **Local-first, cloud-ready (design goal):** runs on a single machine with no network access by default (an optional judge on the same machine is the one exception, see [Secondary risk evaluator](#secondary-risk-evaluator)). An optional checksummed offline knowledge bundle and an optional local overlay for organization runbooks are implemented (see [Knowledge base](#knowledge-base)); a container deployment is planned, not implemented.
+4. **Local-first, cloud-ready (design goal):** runs on a single machine with no network access by default (an optional judge on the same machine is the one exception, see [Secondary risk evaluator](#secondary-risk-evaluator)). An optional checksummed offline knowledge bundle and an optional local overlay for organization runbooks are implemented (see [Knowledge base](#knowledge-base)); a container image and a Kubernetes reference contract are documented (see [Cloud readiness](#cloud-readiness)).
 
 ## Status
 
@@ -246,6 +246,12 @@ A lookup request passes the same checks as every request: a `query` that holds `
 
 Rules, request limits, the policy table and `details.judge` are in [`docs/contract-v1.md`](docs/contract-v1.md) sections 2.9 and 13.
 
+## Cloud readiness
+
+The `Dockerfile` builds a minimal image that runs as user `10001` and needs no writable path. `bash scripts/container_proof.sh` builds it, runs it with a read-only root, no capabilities and no network, and checks the result; CI runs the same script. The default command binds `127.0.0.1` only. The Kubernetes manifests in [`docs/cloud-deployment.md`](docs/cloud-deployment.md) are a reference contract, documentation only: this repository deploys nothing.
+
+The HTTP transport serves three operational `GET` routes: `/healthz` (liveness), `/readyz` (readiness) and `/metrics` (Prometheus text, closed label sets). `--audit-log` writes one structured audit record per verification call to stderr; the record holds closed words and a request hash, never the request ([`docs/audit-v1.md`](docs/audit-v1.md)). A non-loopback bind is possible only with `--bind-non-loopback` (contract section 8). The service has no authentication, no rate limit and no tenant separation; where those attach is described in [`docs/cloud-integration.md`](docs/cloud-integration.md).
+
 ## Verdicts
 
 `result.verdict` is one of the ontology's four values. Clients decide on `result.verdict`, never on the HTTP status code. `unverified` is never a verdict; it is a `result.claim_status`. The note `unverified-judge` on an `evaluate_risk` result is neither.
@@ -332,7 +338,7 @@ Full list, with the open questions for the ontology owner, in [`docs/contract-v1
 
 ## Out of scope
 
-Health and metrics endpoints; harness hooks; any write or cluster access; any tool other than the eight in the table above; fetching, updating or writing a bundle. `kubectl --dry-run=server` is not implemented.
+Harness hooks; any write or cluster access; any tool other than the eight in the table above; fetching, updating or writing a bundle. `kubectl --dry-run=server` is not implemented.
 
 ## License
 

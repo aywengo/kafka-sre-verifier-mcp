@@ -1,0 +1,11 @@
+# Deny everything, then re-include exactly what the builder copies.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+!src/**
+!fixtures/v1/cases.json
+**/__pycache__
+**/*.pyc
