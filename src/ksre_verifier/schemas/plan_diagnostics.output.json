@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "plan_diagnostics output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "tool",
+    "result",
+    "details",
+    "ontology",
+    "grants_write_authority"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "tool": {
+      "const": "plan_diagnostics"
+    },
+    "result": {
+      "$ref": "#/$defs/verdict_payload"
+    },
+    "details": {
+      "$ref": "#/$defs/details"
+    },
+    "ontology": {
+      "$ref": "#/$defs/ontology"
+    },
+    "grants_write_authority": {
+      "const": false
+    }
+  },
+  "$defs": {
+    "ontology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "repository",
+        "version",
+        "git_commit",
+        "release_tag",
+        "bundle_digest",
+        "pin_status"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?!\\n)"
+        },
+        "git_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$(?!\\n)"
+        },
+        "release_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bundle_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
+        },
+        "pin_status": {
+          "enum": [
+            "release",
+            "unreleased-commit"
+          ]
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "symptom_id",
+        "collectors",
+        "premature_actions_to_avoid",
+        "steps",
+        "upstream_states",
+        "candidate_root_causes"
+      ],
+      "properties": {
+        "symptom_id": {
+          "type": "string",
+          "pattern": "^ksre:symptom/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+        },
+        "collectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "read_only"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^ksre:collector/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+              },
+              "read_only": {
+                "const": true
+              }
+            }
+          }
+        },
+        "premature_actions_to_avoid": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ksre:action/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to",
+              "condition",
+              "collector",
+              "premature_actions_to_avoid"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^ksre:[a-z-]+/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$(?!\\n)"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^ksre:[a-z-]+/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$(?!\\n)"
+              },
+              "condition": {
+                "type": "string",
+                "maxLength": 600
+              },
+              "collector": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^ksre:collector/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+              },
+              "premature_actions_to_avoid": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^ksre:action/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+                }
+              }
+            }
+          }
+        },
+        "upstream_states": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ksre:[a-z-]+/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$(?!\\n)"
+          }
+        },
+        "candidate_root_causes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ksre:[a-z-]+/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$(?!\\n)"
+          }
+        }
+      }
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan",
+        "known_symptoms"
+      ],
+      "properties": {
+        "plan": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/plan"
+            }
+          ]
+        },
+        "known_symptoms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ksre:symptom/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+          }
+        }
+      }
+    }
+  }
+}

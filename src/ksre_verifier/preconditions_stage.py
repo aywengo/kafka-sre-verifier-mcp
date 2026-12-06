@@ -1,0 +1,91 @@
+"""Stage 12: action preconditions (contract section 5.2)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ksre.actions import ActionTarget, OwnershipClearance
+
+from . import envelope as env
+from . import results
+from .context import Context, EvaluationError
+from .freshness import prepare_fact
+
+PLAN_REVISION = "verifier-v1"
+
+
+def _list(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> dict[str, Any]:
+    args, ont = ctx.args, ctx.ontology
+    target = args["target"]
+    action_target = ActionTarget(
+        cluster=target["cluster"],
+        namespace=target["namespace"],
+        kind=target["kind"],
+        name=target["name"],
+        broker_id=target.get("broker_id"),
+        kafka_cluster=target.get("kafka_cluster"),
+    )
+    # The verifier is the deterministic gate: only here, with ownership resolved from fresh
+    # evidence for every verb and no violated invariant, it attests clearance. The clearance
+    # never leaves the process and no approval record is ever constructed or accepted.
+    clearance = OwnershipClearance(
+        action_id=action_id,
+        target=action_target,
+        plan_revision=PLAN_REVISION,
+        verdict="cleared",
+        verified_by_gateway=True,
+    )
+    facts = [prepare_fact(f) for f in args.get("evidence", [])]
+    result = ctx.evaluate_action_preconditions(
+        ctx.ontology.document("actions"),
+        action_id,
+        facts,
+        ctx.now,
+        target=action_target,
+        ownership=clearance,
+        plan_revision=PLAN_REVISION,
+    )
+    status = getattr(result, "status", None)
+    required = list(ont.actions[action_id].required_collectors)
+    present = _list(getattr(result, "evidence_present", []))
+    stale_raw = _list(getattr(result, "stale_collectors", []))
+    flagged = [c for c in dict.fromkeys(stale_raw) if isinstance(c, str) and c in ont.collectors]
+    missing = [c for c in required if c not in present and c not in flagged]
+    # A collector with a fresh, accepted fact is neither stale nor missing, even when a stale duplicate
+    # of its fact sits next to the fresh one (the evaluator flags every stale fact it sees).
+    stale = [c for c in flagged if c not in present]
+    failed = len(_list(getattr(result, "failed_preconditions", [])))
+    unverified = len(_list(getattr(result, "unverified_checks", [])))
+    fields = {
+        **base,
+        "missing_collectors": missing,
+        "stale_collectors": stale,
+        "failed_precondition_count": failed,
+        "unverified_precondition_count": unverified,
+    }
+    if status == "ready_for_execution":
+        return env.build(ctx.tool, results.passed(ctx.gate, "observed"), **fields)
+    if status == "requires_approval":
+        # No violation category means "checks hold, a person must approve", so this service never
+        # emits escalate: it fails closed as a missing precondition (the approval cannot be verified).
+        return env.missing_precondition(ctx.tool, ctx.gate, "human-approval-required", **fields, requires_human_approval=True)
+    if status == "blocked_precondition":
+        return env.missing_precondition(ctx.tool, ctx.gate, "precondition-failed", **fields)
+    if status == "blocked_by_ownership":
+        return env.build(ctx.tool, results.blocked_by_ownership(ctx.gate, action_id), **fields)
+    if status == "preconditions_unmet":
+        names: list[str] = []
+        if missing:
+            names.append("missing-evidence")
+        if stale:
+            names.append("stale-evidence")
+        if len(_list(getattr(result, "missing_preconditions", []))) > len(missing) + len(stale) or not names:
+            names.append("missing-precondition")
+        return env.build(ctx.tool, results.missing_precondition(ctx.gate, names), **fields)
+    if status == "pending_gateway_verification":
+        return env.missing_precondition(ctx.tool, ctx.gate, "missing-precondition", **fields)
+    raise EvaluationError
