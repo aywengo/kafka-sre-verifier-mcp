@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "check_action output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "tool",
+    "result",
+    "details",
+    "ontology",
+    "grants_write_authority"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "tool": {
+      "enum": [
+        "check_action",
+        "unknown"
+      ]
+    },
+    "result": {
+      "$ref": "#/$defs/verdict_payload"
+    },
+    "details": {
+      "anyOf": [
+        {
+          "type": "object",
+          "maxProperties": 0
+        },
+        {
+          "$ref": "#/$defs/details"
+        }
+      ]
+    },
+    "ontology": {
+      "$ref": "#/$defs/ontology"
+    },
+    "grants_write_authority": {
+      "const": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "tool": {
+            "const": "unknown"
+          }
+        },
+        "required": [
+          "tool"
+        ]
+      },
+      "then": {
+        "properties": {
+          "details": {
+            "maxProperties": 0
+          },
+          "result": {
+            "properties": {
+              "verdict": {
+                "const": "block"
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "details": {
+            "minProperties": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ontology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "repository",
+        "version",
+        "git_commit",
+        "release_tag",
+        "bundle_digest",
+        "pin_status"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?!\\n)"
+        },
+        "git_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$(?!\\n)"
+        },
+        "release_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bundle_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
+        },
+        "pin_status": {
+          "enum": [
+            "release",
+            "unreleased-commit"
+          ]
+        }
+      }
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action_id",
+        "ownership",
+        "required_collectors",
+        "missing_collectors",
+        "stale_collectors",
+        "action_preconditions",
+        "failed_precondition_count",
+        "unverified_precondition_count",
+        "requires_human_approval"
+      ],
+      "properties": {
+        "action_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^ksre:action/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+        },
+        "ownership": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "invariant",
+                "on_violation",
+                "owner",
+                "ultimate_owner",
+                "mutation_path"
+              ],
+              "properties": {
+                "invariant": {
+                  "type": "string",
+                  "pattern": "^ksre:[a-z-]+/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$(?!\\n)",
+                  "maxLength": 240
+                },
+                "on_violation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[a-z][a-z0-9_]{0,60}$(?!\\n)"
+                },
+                "owner": {
+                  "type": "string",
+                  "pattern": "^ksre:[a-z-]+/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$(?!\\n)"
+                },
+                "ultimate_owner": {
+                  "type": "string",
+                  "pattern": "^ksre:[a-z-]+/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$(?!\\n)"
+                },
+                "mutation_path": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,60}$(?!\\n)"
+                }
+              }
+            }
+          ]
+        },
+        "required_collectors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ksre:collector/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+          }
+        },
+        "missing_collectors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ksre:collector/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+          }
+        },
+        "stale_collectors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ksre:collector/[a-z0-9][a-z0-9-]{0,100}$(?!\\n)"
+          }
+        },
+        "action_preconditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 600
+          }
+        },
+        "failed_precondition_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unverified_precondition_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requires_human_approval": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

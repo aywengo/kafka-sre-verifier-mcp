@@ -1,0 +1,273 @@
+"""``Verifier``: the single evaluation entry point shared by every transport (contract P6)."""
+
+from __future__ import annotations
+
+import copy
+import threading
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from ksre import actions as ksre_actions
+from ksre import causal as ksre_causal
+from ksre import ownership as ksre_ownership
+
+from . import decode, forbidden, results, secret_scan
+from . import envelope as env
+from .actions_check import ISR_COLLECTOR, declared_target_kinds, verb_set
+from .context import Context, EvaluationError
+from .diagnostics import plan_diagnostics
+from .envelope import canonical_json, transport_failure_envelope, validate_envelope
+from .freshness import parse_timestamp
+from .ontology import Ontology, get_ontology
+from .ownership_stage import check_ownership
+from .pin import load_pin
+from .preconditions_stage import check_preconditions
+from .routes import http_route_for, tool_for_route
+from .sanitize import sanitize_path
+from .schemas import input_validator
+from .tools import tool_descriptors
+
+__all__ = [
+    "Verifier",
+    "canonical_json",
+    "transport_failure_envelope",
+    "http_route_for",
+    "tool_for_route",
+    "gate_of_call",
+    "DEFAULT_DEADLINE_SECONDS",
+]
+
+DEFAULT_DEADLINE_SECONDS = 2.0
+
+
+def _real_clock() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def gate_of_call(tool: str, arguments: Any) -> str:
+    """Gate context of a call: plan_diagnostics is always a proposal; otherwise an exact
+    ``gate_context: "proposal"`` in the decoded object, and ``tool-execution`` for anything else
+    (a missing, invalid or undeterminable value is the strictest context, ontology rule R8)."""
+    if tool == env.TOOL_PLAN_DIAGNOSTICS:
+        return env.PROPOSAL
+    if isinstance(arguments, dict) and arguments.get("gate_context") == env.PROPOSAL:
+        return env.PROPOSAL
+    return env.TOOL_EXECUTION
+
+
+class _Call:
+    """Private result slot of one evaluation; a timed-out call can never write to it."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.event = threading.Event()
+        self.done = False
+        self.abandoned = False
+        self.result: dict[str, Any] | None = None
+
+
+class Verifier:
+    def __init__(
+        self,
+        clock: Callable[[], datetime] | None = None,
+        deadline_seconds: float = DEFAULT_DEADLINE_SECONDS,
+        resolve_ownership: Callable[..., Any] | None = None,
+        evaluate_action_preconditions: Callable[..., Any] | None = None,
+        plan_diagnostic_investigation: Callable[..., Any] | None = None,
+        ontology: Ontology | None = None,
+    ) -> None:
+        self._clock = clock or _real_clock
+        self._deadline = float(deadline_seconds)
+        self._resolve = resolve_ownership or ksre_ownership.resolve_ownership
+        self._evaluate = evaluate_action_preconditions or ksre_actions.evaluate_action_preconditions
+        self._plan = plan_diagnostic_investigation or ksre_causal.plan_diagnostic_investigation
+        self._ontology = ontology or get_ontology()
+        load_pin()  # fail early on an invalid pin
+        self._last_resort = {
+            (tool, gate): env.internal_error_envelope(tool, gate)
+            for tool in env.TOOLS
+            for gate in (env.TOOL_EXECUTION, env.PROPOSAL)
+        }
+        static = [*self._last_resort.values(), env.transport_failure_envelope("unknown-tool")]
+        static += [env.internal_error_envelope(t, g, "evaluation-timeout") for t in env.TOOLS for g in (env.TOOL_EXECUTION, env.PROPOSAL)]
+        static += [env.transport_failure_envelope(c, t, g) for c in ("malformed-payload", "payload-too-large") for t in env.TOOLS for g in (env.TOOL_EXECUTION, env.PROPOSAL)]
+        if not all(validate_envelope(e) for e in static):
+            raise RuntimeError("static envelopes do not validate against the output schemas")
+
+    # ------------------------------------------------------------------ public surface
+
+    def tools(self) -> list[dict[str, Any]]:
+        return tool_descriptors()
+
+    def evaluate(self, tool_name: str, arguments: object) -> dict[str, Any]:
+        """Evaluate one call. Never raises; always returns a schema-valid envelope."""
+        tool = "unknown"
+        gate = env.TOOL_EXECUTION
+        try:
+            if not isinstance(tool_name, str) or tool_name not in env.TOOLS:
+                return transport_failure_envelope("unknown-tool")
+            tool = tool_name
+            gate = gate_of_call(tool, arguments)
+            result, timed_out = self._run_with_deadline(tool, arguments, gate)
+            if timed_out:
+                return env.internal_error_envelope(tool, gate, "evaluation-timeout")
+            if result is None or not validate_envelope(result):
+                return env.internal_error_envelope(tool, gate)
+            return result
+        except Exception:
+            return self._fallback(tool, gate)
+
+    # ------------------------------------------------------------------ internals
+
+    def _fallback(self, tool: str, gate: str) -> dict[str, Any]:
+        if tool not in env.TOOLS:
+            tool = env.TOOL_CHECK_ACTION
+        return copy.deepcopy(self._last_resort[(tool, gate if gate == env.PROPOSAL else env.TOOL_EXECUTION)])
+
+    def _run_with_deadline(self, tool: str, arguments: object, gate: str) -> tuple[dict[str, Any] | None, bool]:
+        call = _Call()
+
+        def work() -> None:
+            result: dict[str, Any] | None
+            try:
+                result = self._evaluate_stages(tool, arguments, gate)
+            except BaseException:  # nothing escapes the worker, not even SystemExit from a hostile callable
+                result = None
+            with call.lock:
+                if not call.abandoned:
+                    call.result = result
+                    call.done = True
+            call.event.set()
+
+        try:
+            worker = threading.Thread(target=work, name="verifier-eval", daemon=True)
+            worker.start()
+        except Exception:
+            return None, False
+        if not call.event.wait(self._deadline):
+            with call.lock:
+                if not call.done:
+                    call.abandoned = True
+                    return None, True
+        return call.result, False
+
+    def _context(self, tool: str, args: dict[str, Any], gate: str) -> Context:
+        now = self._clock()
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise EvaluationError
+        return Context(
+            tool=tool,
+            args=args,
+            gate=gate,
+            now=now.astimezone(timezone.utc),
+            ontology=self._ontology,
+            resolve_ownership=self._resolve,
+            evaluate_action_preconditions=self._evaluate,
+            plan_diagnostic_investigation=self._plan,
+        )
+
+    def _evaluate_stages(self, tool: str, arguments: object, gate: str) -> dict[str, Any]:
+        # Stage 2: decoding limits.
+        limit = decode.check_limits(arguments)
+        if limit != decode.OK:
+            return transport_failure_envelope(limit, tool, gate)
+        assert isinstance(arguments, dict)
+        args: dict[str, Any] = arguments
+        # Stage 3: secrets.
+        hit = secret_scan.scan(args)
+        if hit is not None:
+            return env.build(
+                tool, results.forbidden(gate, secret_scan.RULE_ID, "unverified", sanitize_path(tool, hit.path))
+            )
+        # Stage 4: forbidden operations: a shell fragment anywhere (both tools), then the verbs.
+        fragment = forbidden.shell_fragment_path(args)
+        if fragment is not None:
+            return env.build(
+                tool, results.forbidden(gate, forbidden.SHELL_FRAGMENT, "cited", sanitize_path(tool, fragment))
+            )
+        if tool == env.TOOL_CHECK_ACTION:
+            rule = forbidden.check(args)
+            if rule is not None:
+                return env.build(tool, results.forbidden(gate, rule, "cited", "/action/verb"))
+        # Stage 5: contract version.
+        version = args.get("api_version")
+        if not isinstance(version, str) or version != env.API_VERSION:
+            return env.fail_closed(tool, gate, results.UNKNOWN_SCHEMA, "unknown-api-version", "/api_version")
+        # Stage 6: input schema, then explicit timestamp parsing.
+        bad = self._schema_path(tool, args)
+        if bad is not False:
+            return env.missing_precondition(tool, gate, "malformed-payload", bad)
+        # Stage 7: expected ontology version, then expected bundle digest.
+        pin = load_pin()
+        expected = args.get("expected_ontology_version")
+        if expected is not None and expected != pin["version"]:
+            return env.fail_closed(
+                tool, gate, results.UNKNOWN_SCHEMA, "ontology-version-mismatch", "/expected_ontology_version"
+            )
+        expected_digest = args.get("expected_bundle_digest")
+        if expected_digest is not None and expected_digest != pin["bundle_digest"]:
+            return env.fail_closed(
+                tool, gate, results.UNKNOWN_SCHEMA, "bundle-digest-mismatch", "/expected_bundle_digest"
+            )
+        ctx = self._context(tool, args, gate)
+        if tool == env.TOOL_PLAN_DIAGNOSTICS:
+            return plan_diagnostics(ctx)
+        return self._check_action(ctx)
+
+    @staticmethod
+    def _schema_path(tool: str, args: dict[str, Any]) -> str | None | bool:
+        """``False`` when valid, else the sanitised path (``None`` = whole request)."""
+        errors = list(input_validator(tool).iter_errors(args))
+        if errors:
+            def sort_key(error: Any) -> tuple[Any, ...]:
+                return (len(error.absolute_path), tuple(str(p) for p in error.absolute_path), str(error.validator))
+
+            first = min(errors, key=sort_key)
+            segments = list(first.absolute_path)
+            if first.validator in ("additionalProperties", "unevaluatedProperties"):
+                segments.append("*")
+            return sanitize_path(tool, segments)
+        for index, fact in enumerate(args.get("evidence", [])):
+            if parse_timestamp(fact["observed_at"]) is None:
+                return sanitize_path(tool, ["evidence", index, "observed_at"])
+        return False
+
+    def _check_action(self, ctx: Context) -> dict[str, Any]:
+        args, ont = ctx.args, ctx.ontology
+        action = args["action"]
+        target = args["target"]
+        action_id = action.get("id")
+        verb = action.get("verb")
+        base: dict[str, Any] = {}
+        if action_id is not None:
+            # Stage 8.
+            info = ont.actions.get(action_id)
+            if info is None:
+                return env.missing_precondition(ctx.tool, ctx.gate, "unknown-action", "/action/id")
+            base = {
+                "action_id": action_id,
+                "required_collectors": list(info.required_collectors),
+                "action_preconditions": list(info.preconditions),
+            }
+            # Stage 9a.
+            kinds = declared_target_kinds(action_id)
+            if kinds is not None and target["kind"] not in kinds:
+                return env.missing_precondition(ctx.tool, ctx.gate, "target-kind-mismatch", "/target/kind", **base)
+            # Stage 9b.
+            verbs = verb_set(action_id)
+            if verb is not None and verb not in verbs:
+                return env.missing_precondition(ctx.tool, ctx.gate, "action-verb-mismatch", "/action/verb", **base)
+            # Stage 9c.
+            if ISR_COLLECTOR in info.required_collectors and "kafka_cluster" not in target:
+                return env.missing_precondition(ctx.tool, ctx.gate, "malformed-payload", "/target/kafka_cluster", **base)
+        else:
+            verbs = (verb,)
+        # Stage 10.
+        decided = check_ownership(ctx, verbs, base)
+        if decided is not None:
+            return decided
+        # Stage 11.
+        if action_id is None:
+            return env.missing_precondition(ctx.tool, ctx.gate, "unknown-action", "/action/verb")
+        # Stage 12.
+        return check_preconditions(ctx, action_id, base)

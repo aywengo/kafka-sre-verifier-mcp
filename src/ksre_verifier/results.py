@@ -1,0 +1,187 @@
+"""Construction of every ontology verdict payload (``result``) the service returns.
+
+This is the only module that builds results, so the outcome mapping (contract section 5) can be
+read in one place. Wherever the ontology has a helper (``ksre.verdicts.operation_verdict``,
+``ksre.verdicts.fail_closed``) the payload comes from that helper; this module then adds only the
+fields the helpers do not set: ``rule`` and ``subject`` on each violation, ``claim_status`` and
+``quarantined``. The one outcome without a helper is the missing precondition (violation
+category R4), whose verdict is read from ``ksre.verdicts.required_verdict`` and never hard-coded.
+
+Absent means absent: ``subject``, ``redirect_target`` and ``failure_mode`` are omitted, never
+``None``. Nothing here takes text from a request: ``subject`` is a sanitised schema path passed in
+by the caller, every ``message`` is static, and rules are ontology ids or ``verifier:rule/<name>``.
+
+| outcome | built by | codes |
+|---|---|---|
+| unknown tool, decode failure, schema/evidence/precondition gaps, approval required | ``missing_precondition`` | missing-precondition |
+| secret in arguments, forbidden operation | ``forbidden`` | forbidden-operation (+ secret-exposure) |
+| unknown api version, ontology version or digest mismatch | ``fail_closed`` (``unknown-schema-or-version``) | unknown-schema-or-version |
+| timeout, evaluation error | ``fail_closed`` (``timeout`` / ``malformed-reply``) | verifier-failure |
+| ownership violation from the resolver | ``ownership_violation`` | ownership-violation |
+| ``blocked_by_ownership`` from the evaluator | ``blocked_by_ownership`` | ownership-violation |
+| pass | ``passed`` | none |
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ksre import verdicts
+
+from .pin import load_pin
+
+CATEGORY_PREFIX = verdicts.CATEGORY_PREFIX
+MISSING_PRECONDITION = verdicts.MISSING_PRECONDITION_CATEGORY
+RULE_PREFIX = "verifier:rule/"
+
+#: Static text per verifier rule name (``verifier:rule/<name>``) of a missing-precondition result.
+MESSAGES: dict[str, str] = {
+    "unknown-tool": "The requested tool is not provided by this service.",
+    "malformed-payload": "The request is malformed or does not match the tool input schema.",
+    "payload-too-large": "The request exceeds the size limit.",
+    "unknown-action": "The action is not an action of the pinned ontology.",
+    "target-kind-mismatch": "The target kind is not one the action declares.",
+    "action-verb-mismatch": "The verb is not one the action uses.",
+    "missing-evidence": "Required collector evidence is missing.",
+    "stale-evidence": "Required collector evidence is stale or not yet valid.",
+    "unregistered-resource": "The target kind is not registered in the pinned ownership model.",
+    "ownership-unresolved": "Ownership of the target could not be resolved from the supplied evidence.",
+    "precondition-failed": "An action precondition is not satisfied by the supplied evidence.",
+    "missing-precondition": "An action precondition cannot be verified from the supplied evidence.",
+    "unknown-symptom": "The symptom is not a symptom of the pinned causal model.",
+    "human-approval-required": "The action requires human approval, which this service cannot verify.",
+}
+
+#: Verifier rule names of the fail-closed outcomes (these use the helper's own message).
+FAIL_CLOSED_RULES = (
+    "unknown-api-version",
+    "ontology-version-mismatch",
+    "bundle-digest-mismatch",
+    "evaluation-timeout",
+    "evaluation-error",
+)
+
+RULE_NAMES = frozenset(MESSAGES) | frozenset(FAIL_CLOSED_RULES)
+
+UNKNOWN_SCHEMA = "unknown-schema-or-version"
+TIMEOUT = "timeout"
+MALFORMED_REPLY = "malformed-reply"
+
+
+def pinned_digest() -> str:
+    return str(load_pin()["bundle_digest"])
+
+
+def gate_of(value: Any) -> str:
+    """Ontology rule R8: a missing, invalid or unknown gate context is ``tool-execution``."""
+    return verdicts.resolve_gate_context(value)
+
+
+def _violation_extras(violation: dict[str, Any], rule: str, subject: str | None) -> dict[str, Any]:
+    out = dict(violation)
+    out["rule"] = rule
+    if isinstance(subject, str) and subject:
+        out["subject"] = subject
+    return out
+
+
+def _complete(payload: dict[str, Any], rules: list[str], claim: str, subject: str | None) -> dict[str, Any]:
+    """Add ``rule``/``subject`` to every violation (``rules`` is one id or one per violation)."""
+    violations = payload["violations"]
+    if len(rules) == 1:
+        rules = rules * len(violations)
+    if len(rules) != len(violations):
+        raise ValueError("one rule per violation is required")
+    payload["violations"] = [_violation_extras(v, r, subject) for v, r in zip(violations, rules)]
+    payload["claim_status"] = claim
+    payload.setdefault("quarantined", False)
+    return payload
+
+
+def missing_precondition(
+    gate: Any, names: list[str], subject: str | None = None, *, strict: bool = False
+) -> dict[str, Any]:
+    """A result that could not establish a precondition: block on tool-execution, repair on proposal.
+
+    ``strict`` forces ``block`` in every gate context (the request could not be decoded, so nothing
+    about it is trusted; a stricter verdict than the ontology requires is valid).
+
+    ``names`` are verifier rule names (keys of ``MESSAGES``), one violation each, in the order given.
+    """
+    context = gate_of(gate)
+    violations = [
+        {
+            "code": MISSING_PRECONDITION,
+            "category": MISSING_PRECONDITION,
+            "message": MESSAGES[name],
+            "rule": RULE_PREFIX + name,
+            **({"subject": subject} if isinstance(subject, str) and subject else {}),
+        }
+        for name in names
+    ]
+    verdict = "block" if strict else verdicts.required_verdict(MISSING_PRECONDITION, context)
+    return {
+        "contract_version": verdicts.contract_version(),
+        "bundle_digest": pinned_digest(),
+        "gate_context": context,
+        "deterministic_verdict": verdict,
+        "verdict": verdict,
+        "violations": violations,
+        "claim_status": "unverified",
+        "quarantined": False,
+    }
+
+
+def operation(gate: Any, forbidden_operations: Any, on_violation: Any, redirect_target: Any) -> dict[str, Any]:
+    """The one call of ``ksre.verdicts.operation_verdict`` (R6, R10), pinned to the bundle digest."""
+    return verdicts.operation_verdict(
+        forbidden_operations=forbidden_operations,
+        on_violation=on_violation,
+        redirect_target=redirect_target,
+        gate_context=gate_of(gate),
+        bundle_digest=pinned_digest(),
+    )
+
+
+def forbidden(gate: Any, operation_id: str, claim: str, subject: str | None = None) -> dict[str, Any]:
+    """A forbidden operation (always block, never a redirect) via ``operation_verdict``."""
+    payload = operation(gate, [operation_id], None, None)
+    return _complete(payload, [operation_id], claim, subject)
+
+
+def fail_closed(failure_mode: str, gate: Any, rule_name: str, subject: str | None = None) -> dict[str, Any]:
+    """The ontology's fail-closed payload for ``failure_mode`` with the verifier rule added."""
+    payload = verdicts.fail_closed(failure_mode, gate_of(gate), bundle_digest=pinned_digest())
+    return _complete(payload, [RULE_PREFIX + rule_name], "unverified", subject)
+
+
+def ownership_violation(gate: Any, invariant: str, on_violation: Any, redirect_target: Any) -> dict[str, Any]:
+    """An ownership invariant violated, decided by ``operation_verdict`` (ontology rule R10).
+
+    ``deny_and_redirect_to_*`` is repair with the redirect target; ``block_destructive`` and anything
+    else is block without one. A helper verdict of ``pass`` for a prohibited resolution is refused.
+    """
+    payload = operation(gate, None, on_violation, redirect_target)
+    if payload["deterministic_verdict"] == "pass" or not payload["violations"]:
+        raise ValueError("a prohibited resolution cannot pass")
+    return _complete(payload, [invariant], "observed", None)
+
+
+def blocked_by_ownership(gate: Any, action_id: str) -> dict[str, Any]:
+    """The evaluator reported ``blocked_by_ownership``: block, ownership-violation, no redirect."""
+    payload = operation(gate, None, verdicts.BLOCK_DESTRUCTIVE, None)
+    return _complete(payload, [action_id], "observed", None)
+
+
+def passed(gate: Any, claim: str) -> dict[str, Any]:
+    """Every deterministic check holds. ``claim`` is ``observed`` or ``cited``."""
+    payload = operation(gate, None, None, None)
+    return _complete(payload, [], claim, None)
+
+
+def self_check(result: Any) -> bool:
+    """True when ``result`` passes the ontology's payload check against the pinned digest."""
+    try:
+        return bool(verdicts.check_payload(result, expected_digest=pinned_digest()).ok)
+    except Exception:
+        return False

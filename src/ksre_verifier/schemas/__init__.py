@@ -1,0 +1,76 @@
+"""Packaged JSON Schemas (draft 2020-12, self-contained) for both tools.
+
+The input schemas and the envelope parts of the output schemas are packaged files. The ``result``
+member of every output schema is the ontology's own ``verdict.schema.json`` of the pinned package,
+read when the schema is loaded (so it cannot drift from the ontology) and inlined under
+``$defs/verdict_payload`` as an embedded schema resource (its ``$defs`` stay at its own root, with
+its ``$id`` set, so every ``#/$defs/...`` reference in it resolves unchanged). Only two things
+differ from the ontology schema: ``claims`` and ``judge`` are removed (this service has no judge
+and makes no claims), and ``bundle_digest``, ``claim_status`` and ``quarantined`` are required.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from functools import cache
+from importlib import resources
+from typing import Any
+
+from jsonschema import Draft202012Validator
+from ksre import schemas as ksre_schemas
+
+TOOL_NAMES = ("check_action", "plan_diagnostics")
+SCHEMA_FILES = tuple(f"{tool}.{kind}.json" for tool in TOOL_NAMES for kind in ("input", "output"))
+
+
+@cache
+def _raw(tool: str, kind: str) -> str:
+    return (resources.files("ksre_verifier.schemas") / f"{tool}.{kind}.json").read_text(encoding="utf-8")
+
+
+VERDICT_SCHEMA_ID = "urn:ksre-verifier:verdict-payload"
+NARROWED_PROPERTIES = ("claims", "judge")
+REQUIRED_RESULT_MEMBERS = ["bundle_digest", "claim_status", "quarantined"]
+
+
+def verdict_payload_schema() -> dict[str, Any]:
+    """The pinned ontology's verdict schema, narrowed for this service, as an embedded resource."""
+    schema = copy.deepcopy(ksre_schemas.load(ksre_schemas.VERDICT))
+    schema.pop("$schema", None)
+    for name in NARROWED_PROPERTIES:
+        del schema["properties"][name]
+    return {
+        "allOf": [{"$id": VERDICT_SCHEMA_ID, **schema}],
+        "required": list(REQUIRED_RESULT_MEMBERS),
+    }
+
+
+def load_schema(tool: str, kind: str) -> dict[str, Any]:
+    """Return a fresh copy of the ``input`` or ``output`` schema of ``tool``."""
+    if tool not in TOOL_NAMES or kind not in ("input", "output"):
+        raise KeyError("unknown schema")
+    schema = json.loads(_raw(tool, kind))
+    if kind == "output":
+        schema["$defs"]["verdict_payload"] = verdict_payload_schema()
+    return schema
+
+
+@cache
+def _validator(tool: str, kind: str) -> Draft202012Validator:
+    schema = load_schema(tool, kind)
+    Draft202012Validator.check_schema(schema)
+    # No FormatChecker: formats are never enforced; the schemas use explicit patterns.
+    return Draft202012Validator(schema)
+
+
+def input_validator(tool: str) -> Draft202012Validator:
+    return _validator(tool, "input")
+
+
+def output_validator(tool: str) -> Draft202012Validator:
+    return _validator(tool, "output")
+
+
+def schema_copy(tool: str, kind: str) -> dict[str, Any]:
+    return copy.deepcopy(load_schema(tool, kind))

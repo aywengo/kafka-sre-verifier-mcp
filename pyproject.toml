@@ -1,0 +1,43 @@
+[project]
+name = "kafka-sre-verifier-mcp"
+dynamic = ["version"]
+description = "Deterministic, read-only verification service for Kafka SRE actions, backed by the pinned kafka-sre-ontology."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "ksre @ git+https://github.com/aywengo/kafka-sre-ontology@a0c74966ec2e931f410a045b2c2f9f63d95a94c8",
+    "mcp>=1.30.0,<1.31",
+    "jsonschema>=4.18,<5",
+    "PyYAML>=6,<7",
+]
+
+[project.scripts]
+kafka-sre-verifier-mcp = "ksre_verifier.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "hatchling>=1.27",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.version]
+path = "src/ksre_verifier/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ksre_verifier"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"fixtures/v1/cases.json" = "ksre_verifier/fixtures/v1/cases.json"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
