@@ -583,17 +583,47 @@ against the request target's name.
 | lossless scope | `lossless_rollback_verified`, `patch_scope` | the flag equals `patch_scope == "lossless_operational_annotation"` |
 | broker binding, Kafka-cluster binding (untyped keys) | `broker_id`, `target_broker_id`; `kafka_cluster`, `cluster_name`, each on the fact and in its `target`, `facts` and `payload` objects | equal after `str().strip()` |
 
-Non-stale facts with the same collector id and the same target identity (cluster, namespace,
-kind compared case-insensitively, name, and `api_group` when present) must also agree with each
-other on every observation above; a stale duplicate next to a fresh fact is ignored, as before. A
-disagreement is answered as a precondition that cannot be verified: MP result, rule
+Across facts five observations are compared: pod phase, pod readiness, URP, other brokers restarting
+and cluster health. Non-stale facts with the same (observation, cluster, namespace, kind compared
+case-insensitively, name) must agree with each other, because the evaluator's scope filter drops some
+facts and would otherwise never see the contradiction. Each component is stripped and a missing value
+equals `""`; the key contains no `api_group` and no collector id, so a second fact about the same pod
+cannot escape the comparison by another api group, collector or spelling. A stale duplicate next to a
+fresh fact is ignored. Partition inventory, git staging, lossless scope and the binding keys are checked inside one fact
+only; partition inventory and the binding keys legitimately differ per broker on a shared resource,
+so per-broker facts about it (for example one `broker_id` per fact on a node pool) are not a
+disagreement. A disagreement on the five compared observations between facts about the same resource
+is refused even when the facts name different brokers (fail closed: one of them reports a failing
+value). A disagreement is answered as a precondition that cannot be verified: MP result, rule
 `missing-precondition`, `subject` = the sanitised path of the first disagreeing field
 (`/evidence/<index>/<field>`; untyped keys appear as `*`), `details.missing_collectors: []`,
 `stale_collectors` = catalogue collectors that have only stale facts, `failed_precondition_count: 0`,
-`unverified_precondition_count: 1`. A request that both lacks evidence and contradicts itself gets this
-rule rather than `missing-evidence` (same category and verdict). Observations whose
+`unverified_precondition_count: 1`. A request that contradicts itself and also lacks a collector the
+precondition stage requires gets this rule rather than `missing-evidence` (same category and verdict);
+a missing ownership fact is answered earlier by the ownership stage as `missing-evidence`. Observations whose
 alternative representations can only make the evaluator stricter (`restarting`, `degraded`,
 `gitops_managed`, `argo_synced`: `true` wins) and single-representation fields are not compared.
+
+**Canonical form.** The evaluator reads one spelling of each observation, so a `pass` must hold for the
+evidence as sent and for its canonical form. The evidence is evaluated as sent, exactly as received; only
+when that outcome is `pass` and the canonical form differs from what was sent is the evaluator called a
+second time with the canonical form, and a second outcome other than `pass` is the outcome (through the
+same mapping, within the same deadline). In the canonical form, for every observation whose
+representations agree inside a fact, every scalar spelling carries the agreed value (derived values such
+as the container counts, a `restarting_brokers` list or `len(partitions)` fill the scalar spellings;
+lists and counts are never made up from scalars), and a fact `target.kind` that differs from a
+registered kind only by letter case has the registered spelling. A block on the evidence as sent is
+never replaced by the outcome on the canonical form.
+
+A fact whose `target.kind` is a registered kind in another letter case is evaluated under the
+registered spelling in the canonical form, so the evaluator's checks for that kind apply to it.
+
+Remaining limit: the verifier compares representations; it does not make the evaluator read a fact the
+evaluator ignores. A lone fact with no counterpart to disagree with is not caught when the evaluator
+does not read it: a fact from a collector the evaluator does not use for that observation, a fact whose
+Kafka-cluster binding is outside the request target's scope, values nested inside `facts` or `payload`
+objects, state reported on a kind other than `Pod`, a pod phase the evaluator does not treat as
+failing, and `restarting` or `degraded` on the request's own target pod.
 
 
 | `status` | Result |
@@ -604,7 +634,7 @@ alternative representations can only make the evaluator stricter (`restarting`, 
 | `blocked_by_ownership` | `operation_verdict(on_violation="block_destructive")`: `block` on both gate contexts, `ownership-violation`, no `redirect_target`, rule = the action id, claim `observed` |
 | `preconditions_unmet` | MP result with one violation per distinct rule, in this order: `missing-evidence` if `missing_collectors` is non-empty; `stale-evidence` if `stale_collectors` is non-empty; `missing-precondition` if `missing_preconditions` has more entries than `missing_collectors` + `stale_collectors` together (or if neither other rule applies) |
 | `pending_gateway_verification` | MP result, rule `missing-precondition` |
-| (before the call) fresh, in-scope facts whose representations of one observation disagree | MP result, rule `missing-precondition`, `subject` = the first disagreeing field |
+| (before the call) non-stale facts whose representations of one observation disagree | MP result, rule `missing-precondition`, `subject` = the first disagreeing field |
 | anything else (`approval_mismatch`, `approval_expired`, unknown) | `fail_closed("malformed-reply")`, rule `evaluation-error` |
 
 Every MP result is block on `tool-execution` and repair on `proposal`, claim `unverified`,

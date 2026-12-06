@@ -10,28 +10,39 @@ The check is deliberately broader than what the evaluator reads: every fact that
 against every group, whatever the action, the collector, the fact's target or the other evidence. No
 scope reasoning is copied from the evaluator, so a change in what it reads cannot silently skip a check.
 
-| group | representations | rule |
-|---|---|---|
-| ``urp-count`` | ``urp_count``, ``under_replicated_partitions`` | equal |
-| ``pod-phase`` | ``phase``, ``pod_phase`` | equal |
-| ``pod-readiness`` | ``containers_ready``, ``ready``, ``pod_ready``, ``ready_containers`` + ``total_containers`` | flags equal; ``ready_containers <= total_containers``; counts mean ``ready_containers == total_containers and total_containers > 0`` |
-| ``other-brokers-restarting`` | ``other_brokers_restarting``, ``other_broker_restarting``, ``restarting_brokers`` | flags equal; the list means "some listed broker is not the request target" |
-| ``cluster-health`` | ``cluster_brokers_healthy``, ``cluster_healthy``, ``all_brokers_healthy``, ``healthy_peers`` | equal |
-| ``partition-inventory`` | ``hosted_partition_count``, ``partitions`` | the count equals the list length |
-| ``git-staged`` | ``git_staged``, ``git_commit_staged`` | equal |
-| ``lossless-scope`` | ``lossless_rollback_verified``, ``patch_scope`` | the flag equals ``patch_scope == "lossless_operational_annotation"`` |
+| group | representations | rule | across facts |
+|---|---|---|---|
+| ``urp-count`` | ``urp_count``, ``under_replicated_partitions`` | equal | yes |
+| ``pod-phase`` | ``phase``, ``pod_phase`` | equal | yes |
+| ``pod-readiness`` | ``containers_ready``, ``ready``, ``pod_ready``, ``ready_containers`` + ``total_containers`` | flags equal; ``ready_containers <= total_containers``; counts mean ``ready_containers == total_containers and total_containers > 0`` | yes |
+| ``other-brokers-restarting`` | ``other_brokers_restarting``, ``other_broker_restarting``, ``restarting_brokers`` | flags equal; the list means "some listed broker is not the request target" | yes |
+| ``cluster-health`` | ``cluster_brokers_healthy``, ``cluster_healthy``, ``all_brokers_healthy``, ``healthy_peers`` | equal | yes |
+| ``partition-inventory`` | ``hosted_partition_count``, ``partitions`` | the count equals the list length | no |
+| ``git-staged`` | ``git_staged``, ``git_commit_staged`` | equal | no |
+| ``lossless-scope`` | ``lossless_rollback_verified``, ``patch_scope`` | the flag equals ``patch_scope == "lossless_operational_annotation"`` | no |
 
 ``BINDING_GROUPS`` covers the untyped broker and Kafka-cluster binding keys, read from the fact and its
-``target``, ``facts`` and ``payload`` objects. Across facts: non-stale facts with the same collector and the
-same target identity (cluster, namespace, kind case-insensitively, name, api group when present) must give
-the same value for every group. A stale duplicate next to a fresh fact is ignored.
+``target``, ``facts`` and ``payload`` objects. They are checked inside one fact only.
+
+Across facts only the five groups marked above are compared: one resource must not be reported in two
+ways, whichever fact the evaluator happens to read (its scope filter drops some facts). Key = (group,
+cluster, namespace, kind case-insensitively, name), each component stripped, with a missing value and
+``""`` equal; no api group and no collector id. A stale duplicate next to a fresh fact is ignored. A
+disagreement is refused even when the facts name different brokers (fail closed: one of them reports a
+failing value). Partition inventory and the binding keys are within-fact only because they legitimately
+differ per broker on a shared resource; git staging and lossless scope are within-fact only as well.
+
+``canonical_facts`` builds the canonical form of the evidence (every scalar spelling of an agreed group
+filled with the agreed value; fact ``target.kind`` spelled as registered). The precondition stage lets a
+``pass`` stand only if it also holds for the canonical form.
 """
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .freshness import is_fresh
 
@@ -48,19 +59,26 @@ class AliasGroup:
     name: str
     fields: tuple[str, ...]
     rule: str
+    scalars: tuple[str, ...]        # spellings that hold the agreed value as one scalar (filled by ``canonical_facts``)
+    across_facts: bool = False      # state of the resource itself: compared between facts about the same resource
 
 
 ALIAS_GROUPS: tuple[AliasGroup, ...] = (
-    AliasGroup("urp-count", ("urp_count", "under_replicated_partitions"), "equal"),
-    AliasGroup("pod-phase", ("phase", "pod_phase"), "equal"),
-    AliasGroup("pod-readiness", ("containers_ready", "ready", "pod_ready", "ready_containers", "total_containers"), "readiness"),
+    AliasGroup("urp-count", ("urp_count", "under_replicated_partitions"), "equal",
+               ("urp_count", "under_replicated_partitions"), across_facts=True),
+    AliasGroup("pod-phase", ("phase", "pod_phase"), "equal", ("phase", "pod_phase"), across_facts=True),
+    AliasGroup("pod-readiness", ("containers_ready", "ready", "pod_ready", "ready_containers", "total_containers"),
+               "readiness", ("containers_ready", "ready", "pod_ready"), across_facts=True),
     AliasGroup("other-brokers-restarting",
-               ("other_brokers_restarting", "other_broker_restarting", "restarting_brokers"), "restarting"),
+               ("other_brokers_restarting", "other_broker_restarting", "restarting_brokers"), "restarting",
+               ("other_brokers_restarting", "other_broker_restarting"), across_facts=True),
     AliasGroup("cluster-health",
-               ("cluster_brokers_healthy", "cluster_healthy", "all_brokers_healthy", "healthy_peers"), "equal"),
-    AliasGroup("partition-inventory", ("hosted_partition_count", "partitions"), "inventory"),
-    AliasGroup("git-staged", ("git_staged", "git_commit_staged"), "equal"),
-    AliasGroup("lossless-scope", ("lossless_rollback_verified", "patch_scope"), "lossless"),
+               ("cluster_brokers_healthy", "cluster_healthy", "all_brokers_healthy", "healthy_peers"), "equal",
+               ("cluster_brokers_healthy", "cluster_healthy", "all_brokers_healthy", "healthy_peers"), across_facts=True),
+    AliasGroup("partition-inventory", ("hosted_partition_count", "partitions"), "inventory", ("hosted_partition_count",)),
+    AliasGroup("git-staged", ("git_staged", "git_commit_staged"), "equal", ("git_staged", "git_commit_staged")),
+    AliasGroup("lossless-scope", ("lossless_rollback_verified", "patch_scope"), "lossless",
+               ("lossless_rollback_verified", "patch_scope")),
 )
 
 #: Typed telemetry fields that carry their observation in exactly one representation (or whose alias
@@ -208,15 +226,14 @@ def binding_observations(group: BindingGroup, fact: Mapping[str, Any]) -> list[O
 
 # ----------------------------------------------------------------------------- agreement
 
-def _identity(collector: str, fact: Mapping[str, Any]) -> tuple[Any, ...]:
+def _identity(fact: Mapping[str, Any]) -> tuple[str, str, str, str]:
+    """The resource a fact is about: cluster, namespace, kind (case-insensitive), name; no api group, no collector."""
     target = fact.get("target") if isinstance(fact.get("target"), Mapping) else {}
     return (
-        collector,
         _text(target.get("cluster")),
-        _text(target.get("namespace")),
+        _text(target.get("namespace")) or _text(fact.get("namespace")),
         _text(target.get("kind")).casefold(),
         _text(target.get("name")),
-        target.get("api_group"),
     )
 
 
@@ -243,14 +260,14 @@ def find_disagreement(facts: Sequence[Mapping[str, Any]], target_name: str, now:
     first: dict[tuple[Any, ...], Any] = {}
 
     for index, collector, fact in live:
-        about = _identity(collector, fact)
-        checks: list[tuple[str, list[Observation], Path | None]] = []
+        about = _identity(fact)
+        checks: list[tuple[str, bool, list[Observation], Path | None]] = []
         for group in ALIAS_GROUPS:
             observed, inconsistent = observations(group, fact, target_name)
-            checks.append((group.name, observed, inconsistent))
+            checks.append((group.name, group.across_facts, observed, inconsistent))
         for binding in BINDING_GROUPS:
-            checks.append((binding.name, binding_observations(binding, fact), None))
-        for name, observed, inconsistent in checks:
+            checks.append((binding.name, False, binding_observations(binding, fact), None))
+        for name, across, observed, inconsistent in checks:
             if inconsistent is not None:
                 return Disagreement(index, inconsistent, stale)
             if not observed:
@@ -259,8 +276,64 @@ def find_disagreement(facts: Sequence[Mapping[str, Any]], target_name: str, now:
             for path, value in observed[1:]:
                 if value != baseline:
                     return Disagreement(index, path, stale)
+            if not across:
+                continue
             key = (name, *about)
             if key in first and first[key] != baseline:
                 return Disagreement(index, observed[0][0], stale)
             first.setdefault(key, baseline)
     return None
+
+
+# ----------------------------------------------------------------------------- canonical form
+
+def _fill_all(group: AliasGroup, fact: dict[str, Any], agreed: Any) -> None:
+    for name in group.scalars:
+        fact[name] = agreed
+
+
+def _fill_lossless(group: AliasGroup, fact: dict[str, Any], agreed: Any) -> None:
+    fact["lossless_rollback_verified"] = agreed
+    if agreed is True:
+        fact["patch_scope"] = LOSSLESS_SCOPE  # a scope string that is not the lossless one cannot be derived from False
+
+
+_FILLS: dict[str, Callable[[AliasGroup, dict[str, Any], Any], None]] = {
+    "equal": _fill_all,
+    "readiness": _fill_all,
+    "restarting": _fill_all,
+    "inventory": _fill_all,
+    "lossless": _fill_lossless,
+}
+
+
+def canonical_facts(facts: Sequence[Mapping[str, Any]], registered_kinds: Iterable[str], target_name: str = "") -> list[dict[str, Any]]:
+    """Deep copies of ``facts`` in canonical form.
+
+    For every alias group whose representations agree inside a fact, every scalar spelling of the group
+    holds the agreed value (derived values, such as the container counts, a ``restarting_brokers`` list or
+    ``len(partitions)``, fill the scalar spellings; lists and counts are never synthesised from scalars).
+    A fact ``target.kind`` that differs from a registered kind only by letter case gets the registered
+    spelling. Groups that disagree inside a fact are left as sent.
+    """
+    spelled: dict[str, str | None] = {}
+    for kind in registered_kinds:
+        spelled[kind.casefold()] = None if spelled.get(kind.casefold(), kind) != kind else kind
+    out: list[dict[str, Any]] = []
+    for fact in facts:
+        copy_ = copy.deepcopy(dict(fact))
+        target = copy_.get("target")
+        if isinstance(target, dict) and isinstance(target.get("kind"), str):
+            registered = spelled.get(target["kind"].casefold())
+            if registered:
+                target["kind"] = registered
+        for group in ALIAS_GROUPS:
+            observed, inconsistent = observations(group, copy_, target_name)
+            if inconsistent is not None or not observed:
+                continue
+            agreed = observed[0][1]
+            if any(value != agreed for _, value in observed[1:]):
+                continue
+            _FILLS[group.rule](group, copy_, agreed)
+        out.append(copy_)
+    return out

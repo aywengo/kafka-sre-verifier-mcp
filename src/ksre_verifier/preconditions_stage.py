@@ -60,15 +60,26 @@ def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> d
                 "unverified_precondition_count": 1,
             },
         )
-    result = ctx.evaluate_action_preconditions(
-        ctx.ontology.document("actions"),
-        action_id,
-        facts,
-        ctx.now,
-        target=action_target,
-        ownership=clearance,
-        plan_revision=PLAN_REVISION,
-    )
+    def evaluate(evidence: list[dict[str, Any]]) -> Any:
+        return ctx.evaluate_action_preconditions(
+            ctx.ontology.document("actions"),
+            action_id,
+            evidence,
+            ctx.now,
+            target=action_target,
+            ownership=clearance,
+            plan_revision=PLAN_REVISION,
+        )
+
+    result = evaluate(facts)
+    if getattr(result, "status", None) == "ready_for_execution":
+        # A pass on the evidence as sent must also hold for its canonical form (``telemetry.canonical_facts``):
+        # the evaluator reads one spelling of each observation, so every spelling is made explicit and the
+        # evaluator is asked again. Only a pass is ever re-evaluated; any other outcome of the first call stands.
+        registered = {r.kind for r in ont.resources.values()}
+        canonical = telemetry.canonical_facts(facts, registered, str(target["name"]).strip())
+        if canonical != facts:
+            result = evaluate(canonical)
     status = getattr(result, "status", None)
     required = list(ont.actions[action_id].required_collectors)
     present = _list(getattr(result, "evidence_present", []))
