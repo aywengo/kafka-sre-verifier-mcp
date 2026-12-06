@@ -750,7 +750,14 @@ HTTP:
     the static 400 `malformed-payload` envelope (a full status line, never a bare HTTP/0.9 body) and
     logged as `rejected`, on every supported Python version. A failure inside the handler is answered
     with the static 500 envelope and always writes exactly one log line: a 5xx without a log line
-    cannot happen.
+    cannot happen. That envelope is the internal-error envelope of the tool and gate the request had
+    established when it failed, the same one the core returns for that pair: before the route resolves
+    to a tool, `check_action` on `tool-execution` (`block`); once the route resolves, the tool with
+    the gate of an undecoded request (`check_action` on `tool-execution`, `plan_diagnostics` on
+    `proposal`); once the body has decoded to an object, the gate of section 2 (so a `check_action`
+    request with `gate_context: "proposal"` gets the proposal envelope). On a proposal the internal
+    error is `repair` and quarantined, on `tool-execution` it is `block`. The logged verdict is the
+    envelope's.
   - One request per connection (`HTTP/1.0` responses, `Connection: close`). Responses carry
     `Server: kafka-sre-verifier-mcp` and `X-Content-Type-Options: nosniff`; no version string.
   - Whole-request read deadline: the request line, the headers and the body must be received within

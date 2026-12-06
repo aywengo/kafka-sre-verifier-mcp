@@ -249,6 +249,10 @@ def make_handler(
         def _guard(self, handler: Any) -> None:
             started = time.perf_counter()
             self._body_consumed = False
+            # What this request has established so far, for the last-resort answer: the tool once the route
+            # resolves to one, the gate once the body has decoded to an object. Defaults: check_action / tool-execution.
+            self._tool = "check_action"
+            self._gate = "tool-execution"
             if self.command != "POST":
                 self._request_read()  # nothing more to read: the deadline has done its job
             try:
@@ -265,7 +269,7 @@ def make_handler(
                 # Whatever failed: exactly one static 500 envelope if nothing was answered yet, and exactly
                 # one log line if none was written, so a 5xx without a log line is impossible.
                 try:
-                    envelope = internal_error_envelope("check_action", "tool-execution")
+                    envelope = internal_error_envelope(self._tool, self._gate)
                     if not self._written:
                         self._write(HTTPStatus.INTERNAL_SERVER_ERROR, envelope)
                     if not self._logged:
@@ -276,6 +280,11 @@ def make_handler(
                 self._discard_unread_body()
             except Exception:
                 pass
+
+        def _set_tool(self, tool: str) -> None:
+            """Remember the tool the route resolved to; its gate is the one an undecoded request has (as in ``_reject``)."""
+            self._tool = tool
+            self._gate = gate_of_call(tool, None)
 
         def _discard_unread_body(self) -> None:
             """Read (a bounded amount of) a body we rejected without reading, so closing does not reset the connection."""
@@ -326,6 +335,7 @@ def make_handler(
                 }
                 self._write(HTTPStatus.OK, document)
             elif tool_for_route(route) is not None:
+                self._set_tool(tool_for_route(route))
                 self._reject(HTTPStatus.METHOD_NOT_ALLOWED, tool=tool_for_route(route), started=started)
             else:
                 envelope = transport_failure_envelope("unknown-tool")
@@ -343,6 +353,7 @@ def make_handler(
                 self._write(HTTPStatus.NOT_FOUND, envelope)
                 self._log("request", envelope, None, started)
                 return
+            self._set_tool(tool)
             content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
             if content_type != "application/json":
                 self._reject(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, tool=tool, started=started)
@@ -369,6 +380,10 @@ def make_handler(
             if not isinstance(arguments, dict):
                 self._reject(HTTPStatus.BAD_REQUEST, tool=tool, started=started, nbytes=length)
                 return
+            try:
+                self._gate = gate_of_call(tool, arguments)  # the core's derivation, computed once, here
+            except Exception:
+                pass
             limit = check_limits(arguments)  # nesting, numbers, size: a transport-level rejection, as before
             if limit != LIMITS_OK:
                 status = HTTPStatus.REQUEST_ENTITY_TOO_LARGE if limit == "payload-too-large" else HTTPStatus.BAD_REQUEST
