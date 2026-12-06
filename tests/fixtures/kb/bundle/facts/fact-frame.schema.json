@@ -1,0 +1,73 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "claim": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "collector_rule": {
+   "minLength": 1,
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "component": {
+   "enum": [
+    "kafka",
+    "strimzi"
+   ]
+  },
+  "condition": {
+   "minLength": 1,
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "id": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "kind": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "required_collector": {
+   "minLength": 1,
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "sources": {
+   "items": {
+    "type": "object"
+   },
+   "minItems": 1,
+   "type": "array"
+  },
+  "title": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "version": {
+   "minLength": 1,
+   "type": "string"
+  }
+ },
+ "required": [
+  "id",
+  "kind",
+  "component",
+  "version",
+  "condition",
+  "title",
+  "claim",
+  "sources",
+  "required_collector",
+  "collector_rule"
+ ],
+ "title": "Fact frame of the synthetic test bundle",
+ "type": "object"
+}

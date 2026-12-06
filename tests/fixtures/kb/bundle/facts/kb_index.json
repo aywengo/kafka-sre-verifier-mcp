@@ -1,0 +1,78 @@
+{
+ "by_collector": {
+  "ksre:collector/inspect-isr-status": [
+   "synth-kafka-0002"
+  ],
+  "ksre:collector/inspect-resource-ownership": [
+   "synth-kafka-0007",
+   "synth-strimzi-0002"
+  ],
+  "ksre:collector/inspect-storage-status": [
+   "synth-kafka-0006",
+   "synth-strimzi-0003"
+  ]
+ },
+ "by_config_key": {
+  "log.retention.ms": [
+   "synth-kafka-0003",
+   "synth-kafka-0004"
+  ],
+  "min.insync.replicas": [
+   "synth-kafka-0001",
+   "synth-kafka-0008",
+   "synth-strimzi-0001"
+  ],
+  "unclean.leader.election.enable": [
+   "synth-kafka-0002",
+   "synth-kafka-0008"
+  ]
+ },
+ "by_kind": {
+  "cross": [
+   "synth-kafka-0007"
+  ],
+  "fact": [
+   "synth-kafka-0001",
+   "synth-kafka-0004",
+   "synth-kafka-0005",
+   "synth-kafka-0008",
+   "synth-strimzi-0001"
+  ],
+  "procedure": [
+   "synth-kafka-0006",
+   "synth-strimzi-0003"
+  ],
+  "value": [
+   "synth-kafka-0003",
+   "synth-strimzi-0004"
+  ],
+  "warning": [
+   "synth-kafka-0002",
+   "synth-strimzi-0002"
+  ]
+ },
+ "components": {
+  "kafka": {
+   "conditional": 4,
+   "file": "facts/fact_frames.kafka.jsonl",
+   "frames": 8,
+   "version": "4.3.2"
+  },
+  "strimzi": {
+   "conditional": 2,
+   "file": "facts/fact_frames.strimzi.jsonl",
+   "frames": 4,
+   "version": "1.3.1"
+  }
+ },
+ "conditional": [
+  "synth-kafka-0002",
+  "synth-kafka-0004",
+  "synth-kafka-0006",
+  "synth-kafka-0007",
+  "synth-strimzi-0002",
+  "synth-strimzi-0003"
+ ],
+ "format": "kafka-sre-public-bundle/kb-index/1",
+ "frames": 12
+}
