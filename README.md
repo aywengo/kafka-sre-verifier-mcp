@@ -18,11 +18,11 @@ Fine-tuned open-weight LLMs improve SRE reasoning, but weights alone cannot guar
 1. **Deterministic checks block; probabilistic models propose (and optionally flag).**
 2. **Read-only and stateless by design:** checks proposed actions, diagnostic plans, Kafka configuration, manifests and commands against the pinned ontology and the evidence it is handed, and looks up cited knowledge-base records — never mutates clusters, never reads Kubernetes Secrets, holds no credentials, and never runs a cluster command.
 3. **Dual exposure (agent tool + mandatory harness gate):** exposed over stdio MCP so the agent can self-check and repair, and over loopback HTTP so harness hooks enforce the exact same checks even if the model skips tool calls.
-4. **Local-first, cloud-ready (design goal):** runs on a single machine with no network access. An optional checksummed offline knowledge bundle and an optional local overlay for organization runbooks are implemented (see [Knowledge base](#knowledge-base)); a container deployment is planned, not implemented.
+4. **Local-first, cloud-ready (design goal):** runs on a single machine with no network access by default (an optional judge on the same machine is the one exception, see [Secondary risk evaluator](#secondary-risk-evaluator)). An optional checksummed offline knowledge bundle and an optional local overlay for organization runbooks are implemented (see [Knowledge base](#knowledge-base)); a container deployment is planned, not implemented.
 
 ## Status
 
-Implemented: a deterministic core with five verification tools, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, CI, and two knowledge-base lookup tools (`lookup_fact_frames`, `lookup_kb`) over an optional verified public bundle and an optional private overlay. The ontology dependency is pinned to the merged, not yet released `kafka-sre-ontology` 0.3.0 commit (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
+Implemented: a deterministic core with five verification tools, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, CI, two knowledge-base lookup tools (`lookup_fact_frames`, `lookup_kb`) over an optional verified public bundle and an optional private overlay, and an eighth, optional and strictly secondary tool, `evaluate_risk`, that asks a judge model on the same machine for a semantic risk review (off by default). The ontology dependency is pinned to the merged, not yet released `kafka-sre-ontology` 0.3.0 commit (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
 
 ## Run it
 
@@ -43,7 +43,7 @@ uv run kafka-sre-verifier-mcp --transport http --port 8765
 
 `uvx --from git+...` resolves `mcp` and every other transitive dependency afresh, within the bounds in `pyproject.toml`; it does not use `uv.lock`. For the exact locked versions, clone the repository and run `uv sync --locked`, then `uv run kafka-sre-verifier-mcp --transport http` (or `--transport stdio`).
 
-Options: `--transport {stdio,http}` (required), `--host` (http only; default `127.0.0.1`), `--port` (http only; default `8765`, `0` picks a free port), `--deadline-ms` (default `2000`, range 50..30000), `--bundle-dir <path>` and `--overlay-dir <path>` (both optional, both transports; see [Knowledge base](#knowledge-base)), `--version`. There are no other flags. On start the HTTP server writes one `listening` line with the real bound address to stderr:
+Options: `--transport {stdio,http}` (required), `--host` (http only; default `127.0.0.1`), `--port` (http only; default `8765`, `0` picks a free port), `--deadline-ms` (default `2000`, range 50..30000), `--bundle-dir <path>` and `--overlay-dir <path>` (both optional, both transports; see [Knowledge base](#knowledge-base)), `--enable-risk-judge`, `--judge-url`, `--judge-model` and `--judge-timeout-ms` (optional, both transports; see [Secondary risk evaluator](#secondary-risk-evaluator)), `--version`. There are no other flags. On start the HTTP server writes one `listening` line with the real bound address to stderr:
 
 ```json
 {"event":"listening","host":"127.0.0.1","level":"info","ontology_version":"0.3.0","pin_status":"unreleased-commit","port":8765,"transport":"http","ts":"2026-12-06T00:52:13.344Z"}
@@ -60,6 +60,15 @@ uv run kafka-sre-verifier-mcp --transport http --port 8765 --bundle-dir tests/fi
 ```
 
 Either flag works alone. A bundle or overlay that is rejected ends the process with exit code 3 after one `startup-error` line with a `reason` (`kb-bundle-rejected` or `kb-overlay-rejected`); nothing about the directory is logged. On success one `kb-loaded` line with integer counts is written to stderr. Without the flags the process behaves as before and the lookup tools answer `kb-not-loaded`.
+
+With the optional risk judge (an OpenAI-compatible chat-completions endpoint on the same machine; `<port>` is the port of that endpoint):
+
+```sh
+uv run kafka-sre-verifier-mcp --transport http --port 8765 \
+  --enable-risk-judge --judge-url http://127.0.0.1:<port>/v1 --judge-model judge-small --judge-timeout-ms 5000
+```
+
+The judge is off by default. Without `--enable-risk-judge` no outbound connection is possible and `evaluate_risk` answers a missing precondition (`judge-not-enabled`: `block` on a tool-execution gate, `repair` on a proposal, never a `pass`). The other three judge flags are a usage error (exit code 2) without it, and `--judge-url` must be a plain `http://` URL on `127.0.0.1`, `localhost` or `[::1]`.
 
 Minimal MCP client configuration for the stdio form (the JSON layout used by most MCP clients; adjust to your client):
 
@@ -135,8 +144,9 @@ The request carries no evidence, so the service cannot attest ownership of the b
 | `check_command`    | `POST /v1/check-command`    | Parse a kubectl, helm or Kafka admin command. The command is never executed. Server dry-run is rejected. |
 | `lookup_fact_frames` | `POST /v1/lookup-fact-frames` | Exact lookup of knowledge-base records by component, version, configuration key or symptom. Returns cited text with its conditions and the read-only collectors that can check them. |
 | `lookup_kb`        | `POST /v1/lookup-kb`        | Ranked retrieval over the same records for a query: exact names first, then lexical matches. Among records that match an exact name, overlay records come first; among records that only share words with the query, relevance decides and an overlay record wins a tie. |
+| `evaluate_risk`    | `POST /v1/evaluate-risk`    | Optional, strictly secondary semantic review of a proposal, given the result of a deterministic tool. Only a `pass` is reviewed; the review can keep it or raise it to `escalate`, and never lowers a verdict. Off unless a local judge is enabled. |
 
-`GET /v1/tools` returns the same tool names, descriptions, `inputSchema` and `outputSchema` as MCP `tools/list`. Every tool returns one JSON object (the "envelope") with the ontology verdict payload in `result`. `check_action` is for proposed mutations; do not route read-only collector calls to it. The two lookup tools are always registered and always evaluated as a `proposal`; they take no `gate_context` and no evidence, and a `pass` from them means only that records were cited (see [Knowledge base](#knowledge-base)). The full request and response contract is in [`docs/contract-v1.md`](docs/contract-v1.md).
+`GET /v1/tools` returns the same tool names, descriptions, `inputSchema` and `outputSchema` as MCP `tools/list`. Every tool returns one JSON object (the "envelope") with the ontology verdict payload in `result`. `check_action` is for proposed mutations; do not route read-only collector calls to it. The two lookup tools are always registered and always evaluated as a `proposal`; they take no `gate_context` and no evidence, and a `pass` from them means only that records were cited (see [Knowledge base](#knowledge-base)). `evaluate_risk` is always registered, enabled or not (see [Secondary risk evaluator](#secondary-risk-evaluator)). The full request and response contract is in [`docs/contract-v1.md`](docs/contract-v1.md).
 
 ## Knowledge base
 
@@ -220,18 +230,32 @@ Example, with the synthetic fixtures of this repository (strings and the second 
 
 A lookup request passes the same checks as every request: a `query` that holds `;`, `&`, `|`, a backtick, `<`, `>`, `$` or a line break is a `block` (shell fragment), and credential-like text is a `block`. Rules, limits and every outcome are in [`docs/contract-v1.md`](docs/contract-v1.md) sections 2.7, 2.8, 5.5, 6.1 and 12.
 
+## Secondary risk evaluator
+
+`evaluate_risk` takes the result of a deterministic tool (`deterministic_result`) and the proposal it was about (`proposal`, optional `context`), and may ask one judge model for a semantic review: missing caveats, unclear blast radius, contradiction of the given telemetry, no rollback, scope beyond the request. The deterministic checks stay primary.
+
+- The judge is asked only when `deterministic_result` is a valid `pass` for the call's `gate_context`. A `block`, `repair` or `escalate` is returned unchanged and nothing is sent.
+- The judge can annotate (`result.judge`, `details.judge`) or raise `pass` to `escalate`. It cannot lower a verdict or set `repair` or `block`: a reply that says so is malformed.
+- If the review cannot be completed (timeout, judge unreachable, a reply that is not strictly the required JSON), a high-impact proposal becomes `escalate` and a read-only-advice proposal on a `proposal` gate stays `pass` with the note `unverified-judge`. High impact is every `tool-execution` call and every `tool-call` or `mutation`.
+- `escalate` means a person must confirm; it grants nothing (`grants_write_authority` stays `false`).
+- Only `gate_context`, `proposal` and `context` are sent to the judge, only after the secret scan and the shell-fragment check, so text with `;`, `&`, `|`, a backtick, `<`, `>`, `$` or a line break is a `block` and is never sent. `deterministic_result` is never sent.
+- The caller must pass the real result of the deterministic tool for the same proposal and gate; the tool checks it with the ontology payload check but cannot bind it to the proposal.
+- `--deadline-ms` plus `--judge-timeout-ms` is the time budget of this tool only; other tools keep `--deadline-ms`. A waiting judge call does not delay other HTTP requests.
+
+Rules, request limits, the policy table and `details.judge` are in [`docs/contract-v1.md`](docs/contract-v1.md) sections 2.9 and 13.
+
 ## Verdicts
 
-`result.verdict` is one of the ontology's four values. Clients decide on `result.verdict`, never on the HTTP status code. `unverified` is never a verdict; it is a `result.claim_status`.
+`result.verdict` is one of the ontology's four values. Clients decide on `result.verdict`, never on the HTTP status code. `unverified` is never a verdict; it is a `result.claim_status`. The note `unverified-judge` on an `evaluate_risk` result is neither.
 
 | Verdict | Meaning | Execution allowed? |
 |---|---|---|
 | `pass` | The deterministic checks hold for the supplied evidence. | Yes |
 | `repair` | A check could not be established on a proposal, or an ownership violation has a redirect (`deny_and_redirect_to_gitops`): fix and re-check. | No |
 | `block` | Forbidden, credential-bearing, ownership-violating (`block_destructive`), failing a precondition, or a precondition that cannot be established while about to execute. | No; do not retry unchanged |
-| `escalate` | A pinned config rule whose own verdict is `escalate` (minimum ISR equal to the replication factor, unclean leader election), with claim `cited`. `check_action`, `plan_diagnostics` and the lookup tools never emit it (see [Known gaps](#known-gaps)). | No |
+| `escalate` | A pinned config rule whose own verdict is `escalate` (minimum ISR equal to the replication factor, unclean leader election), with claim `cited`; or, from `evaluate_risk`, a judge review that raised a `pass` to `escalate` or could not be completed on a high-impact proposal. `check_action`, `plan_diagnostics` and the lookup tools never emit it (see [Known gaps](#known-gaps)). | No |
 
-Every response has `grants_write_authority: false`: a verdict is advice for the harness gate, never authority to write.
+Every response has `grants_write_authority: false`: a verdict is advice for the harness gate, never authority to write. A `pass` that went through `evaluate_risk` can come back as `escalate`; a `pass` is never made from anything but a deterministic `pass`.
 
 ## Fail closed
 
@@ -245,15 +269,18 @@ Anything the service cannot evaluate yields a verdict that does not permit execu
 | Credential-like material in the request, forbidden operation, unknown tool, undecodable or oversized payload | `block` | `block` |
 | Lookup tools: no knowledge base loaded (`kb-not-loaded`), a `version` the loaded knowledge base does not serve for the component (`unsupported-kb-version`), an unknown symptom, no matching record (`kb-no-match`) | not applicable (always `proposal`) | `repair` |
 | Lookup tools: `expected_kb_manifest_sha256` differs from the loaded bundle, or no bundle is loaded (`kb-bundle-mismatch`, `failure_mode: unknown-schema-or-version`) | not applicable | `repair` |
+| `evaluate_risk`: the judge is not enabled (`judge-not-enabled`), or `deterministic_result` is not a valid result for the call's gate (`deterministic-result-invalid`) | `block` | `repair` |
+| `evaluate_risk`: the judge failed on a `pass` (timeout, unreachable, malformed reply) | `escalate` (high impact) | `escalate` (high impact), `pass` with the note `unverified-judge` (read-only advice) |
 
-`unsupported-kb-version` is a missing precondition, not a fail-closed result: `check_config` with an unknown Kafka version is the fail-closed `unknown-schema-or-version`. HTTP answers a `failure_mode` of `timeout` with status 504 and `malformed-reply` with 500; a client must also treat a missing or unparsable reply as a failure. Precedence, rules and every outcome are in [`docs/contract-v1.md`](docs/contract-v1.md).
+`unsupported-kb-version` is a missing precondition, not a fail-closed result: `check_config` with an unknown Kafka version is the fail-closed `unknown-schema-or-version`. The two split cases of `evaluate_risk` differ on purpose: a missing or invalid input fails closed, while a judge that fails to review a valid `pass` is a failure of an optional secondary layer, so the deterministic `pass` is kept as `escalate` (a person confirms) or, for read-only advice, annotated. HTTP answers a `failure_mode` of `timeout` with status 504 and `malformed-reply` with 500 (an `evaluate_risk` envelope that its handler produced is always 200); a client must also treat a missing or unparsable reply as a failure. Precedence, rules and every outcome are in [`docs/contract-v1.md`](docs/contract-v1.md).
 
 ## Security boundary
 
 - The secret scan is a heuristic, not a guarantee; never place secret values in requests, and redact before calling (see Known gaps).
-- Zero mutation, zero secrets: the service holds no credentials, opens no outbound connections, spawns no subprocesses, writes no files and runs no cluster command. Apart from the two lookup tools it evaluates only the JSON it is given against the pinned ontology. After the unknown-tool and decoding-limit checks (size, nesting, and, over HTTP, finite numbers), which come first, requests containing credential-like material or a shell fragment (chaining, substitution, redirection, a line break) in an object key or in a value that identifies what would be acted on (top-level values, `action`, `target`, evidence fact ids and references, parent references; not evidence observation text; the two lookup tools take no evidence, so an `evidence` member sent to them is scanned in full) are blocked on every gate before the schema, the ontology and the evidence are evaluated, and no request text is ever echoed in a response or a log line (over stdio, the JSON-RPC `id` of a request is echoed in its reply, as the protocol requires).
+- Zero mutation, zero secrets: the service holds no credentials, spawns no subprocesses, writes no files and runs no cluster command. By default no outbound connection is possible. With `--enable-risk-judge` exactly one module may open one, only to a loopback address (`127.0.0.1`, `localhost` or `[::1]`; no DNS, no proxy, no TLS, no redirect, no credential or `Authorization` header), only inside an `evaluate_risk` call that reaches the judge stage, never at startup. Apart from the two lookup tools and `evaluate_risk` it evaluates only the JSON it is given against the pinned ontology. After the unknown-tool and decoding-limit checks (size, nesting, and, over HTTP, finite numbers), which come first, requests containing credential-like material or a shell fragment (chaining, substitution, redirection, a line break) in an object key or in a value that identifies what would be acted on (top-level values, `action`, `target`, evidence fact ids and references, parent references; not evidence observation text; the two lookup tools take no evidence, so an `evidence` member sent to them is scanned in full) are blocked on every gate before the schema, the ontology and the evidence are evaluated, and no request text is ever echoed in a response or a log line (over stdio, the JSON-RPC `id` of a request is echoed in its reply, as the protocol requires).
 - Knowledge base: read-only, no network, no writes; the directories are read once at startup through descriptor-relative opens that never follow a symlink, and the loaded data is immutable. A bundle is verified in full or rejected. Overlay files that look credential-bearing are refused whole, and the scan is a safety net, not a guarantee. Responses cite relative paths only, never an absolute path. No flag value, file name or path is logged. Overlay text leaves the process only as a lookup response on the stdio pipe or the loopback listener, and any local process that can reach the loopback port can read it. Record text is untrusted data.
-- Trust model: the service validates the consistency and freshness of the evidence it is given; it cannot authenticate that evidence. The harness collects it from read-only collectors. A `pass` means "the deterministic checks hold for the supplied evidence", nothing more.
+- Risk judge: its reply is untrusted and parsed strictly (one bare JSON object of a closed shape, size-capped); rationale text reaches a response only after the secret and shell-fragment checks and is still model text. The judge address is checked to be loopback, but the process that listens there is not authenticated, so it must belong to the same trust domain: it receives the `proposal` and `context` of every reviewed call. No judge URL, model name or reply text is logged or returned.
+- Trust model: the service validates the consistency and freshness of the evidence it is given; it cannot authenticate that evidence. The harness collects it from read-only collectors. A `pass` means "the deterministic checks hold for the supplied evidence", nothing more. `evaluate_risk` likewise cannot tell that its `deterministic_result` is the real result for the proposal; its guarantee that a verdict is never lowered is relative to that input.
 - Loopback only: HTTP binds to a loopback address (`127.0.0.1`, `::1`, or `localhost`, which is bound as `127.0.0.1`). Any other `--host` exits with code 2. There is no override. Requests whose `Host` header is not a loopback name (or the bound address) on the bound port are refused with 421. The whole request must arrive within 10 seconds or the connection is closed without a reply; a local process can still exhaust the service, so a client must treat no reply as a failure (fail closed). A rejection that happens before the body is decoded is built for `tool-execution` because the gate is unknowable; a harness on a proposal gate that passes such a reply to `resolve_reply` will see the ontology fail closed.
 - Transport differences the shared suite cannot express: over HTTP duplicate JSON keys and invalid UTF-8 are 400; over MCP the SDK keeps the last duplicate and replaces invalid bytes, and then evaluates the request; `NaN`, `Infinity` and `-Infinity` are 400 over HTTP, while over MCP the SDK turns them into `null` before the verifier sees them and the request is evaluated with `null` (usually `malformed-payload`, but a free-form evidence field accepts it). Integers of more than 4300 digits or nesting of a few hundred levels make the MCP SDK answer only with a log notification and never reply to that request id: MCP clients must apply their own timeout and treat no reply as a failure.
 - Logs: one compact JSON object per line on stderr with a closed set of keys (verdict, codes, sizes, timings; never request content). stdout carries only MCP frames in stdio mode.
@@ -293,11 +320,15 @@ Full list, with the open questions for the ontology owner, in [`docs/contract-v1
 - The symptom filter of `lookup_fact_frames` joins at collector level: it returns the frames whose condition a collector of the symptom's diagnostic plan can check, not the frames about the symptom. Version matching is exact string equality, with no ranges. With a small `limit`, overlay records that match a name exactly can fill a `lookup_kb` page (`truncated` and `matches_by_provenance` show it).
 - The overlay scan cannot catch a secret in prose with no name next to it, a short secret without a recognisable shape, a look-alike Unicode name, a secret under a name the rules do not list, a name written with an invisible or combining character outside Unicode category Cf (a combining grapheme joiner, a variation selector, a no-break space, a Hangul filler), a Kubernetes env pair whose two lines are more than 5 lines apart or are split by a blank line or another list item, or a secret embedded in a file or directory name that has no secret shape (names are served in `id` and `source.path`). A dotted sensitive name followed by one token on the same line, or a sensitive name and a colon followed by one token on the next line, is refused; a multi-word value in those two forms is a documented limit, and prose in those shapes is served. Do not put credentials in an overlay.
 - The shared fixture suite covers the lookup tools only as a server without a knowledge base answers them; loaded behaviour is tested in `tests/` with synthetic fixtures on both transports.
+- The shared fixture suite has no case for `evaluate_risk`; its judge-dependent outcomes are tested in `tests/` with a fake judge. The quality of a real judge is not evaluated here: the service sends a fixed rubric and enforces the verdict rules, nothing more.
+- A judge reply must be one bare JSON object of the required shape; a code fence or surrounding text is a malformed reply (on a high-impact proposal, an `escalate`). A judge can only keep a verdict or raise `pass` to `escalate`; a harmless-looking misjudgement of a deterministic `pass` stays a `pass`.
+- `evaluate_risk` does not bind its `deterministic_result` to its `proposal`; the caller must pass the real result. A proposal or context that needs a shell-fragment character (`;`, `&`, `|`, a backtick, `<`, `>`, `$`, a line break) cannot be reviewed.
+- The `[::1]` form of the judge URL is accepted and its grammar is tested, but no test connects to an IPv6 listener.
 - The deadline abandons a worker thread rather than killing it; over stdio, `tools/call` with non-object `arguments` is answered by the MCP SDK with a JSON-RPC error rather than an envelope.
 
 ## Out of scope
 
-Health and metrics endpoints; harness hooks; any write or cluster access; any tool other than the seven in the table above; fetching, updating or writing a bundle. `kubectl --dry-run=server` is not implemented.
+Health and metrics endpoints; harness hooks; any write or cluster access; any tool other than the eight in the table above; fetching, updating or writing a bundle. `kubectl --dry-run=server` is not implemented.
 
 ## License
 
