@@ -1354,6 +1354,7 @@ disabled process-wide (`logging.disable(logging.CRITICAL)` plus no handlers), an
 silenced, so that no SDK message containing request data can be printed. `evaluate_risk` adds no event and
 no key: `tool` can be `"evaluate_risk"`, and no judge URL, model name, request or reply text is logged.
 A successful `GET` of `/healthz`, `/readyz` or `/metrics` writes no log line (8.3).
+With the flag `--audit-log` (8.5) the stream also carries audit records, a second, closed line shape that never has an `event` key.
 
 ### 8.1 Knowledge-base flags and startup
 
@@ -1467,6 +1468,17 @@ hosts; the port rule is unchanged (when present it must be the bound port). The 
 carries the bound address and port. The post-bind loopback check of section 8 applies unless the opt-in is given. The
 service does not authenticate the caller (P8); a deployment that binds a routable address must put access control
 around it, and the knowledge-base boundary of 12.6 applies to every caller that can reach the port.
+
+### 8.5 Audit record (`--audit-log`)
+
+`--audit-log` is a boolean flag valid with both transports and off by default; off, the stderr stream is exactly the one
+described in section 8. On, one audit record is written to stderr for every verification call (the set of 8.3: every call
+answered by `Verifier.evaluate` and every decoded-body limit rejection; other transport rejections, `GET /v1/tools` and the
+operational `GET` routes write none), after the log line of the call, as one compact JSON line of a second, closed shape
+with `schema_version` and no `event` key. A record holds closed words, ids matched against pinned data, a request hash,
+versions and a timestamp, never request text (P4: the passed-through result of `evaluate_risk` is caller text and is
+re-derived, not copied). The audit path never raises and never changes an answer. The record, its checks, the redaction guard,
+the packaged JSON Schema and the alignment with the local harness audit record are in [`audit-v1.md`](audit-v1.md).
 
 ## 9. Ontology pin
 

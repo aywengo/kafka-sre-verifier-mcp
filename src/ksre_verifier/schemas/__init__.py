@@ -104,3 +104,22 @@ def output_validator(tool: str) -> Draft202012Validator:
 
 def schema_copy(tool: str, kind: str) -> dict[str, Any]:
     return copy.deepcopy(load_schema(tool, kind))
+
+
+AUDIT_RECORD_SCHEMA_FILE = "audit_record.v1.schema.json"
+
+
+def load_audit_schema() -> dict[str, Any]:
+    """A fresh copy of the packaged JSON Schema (draft 2020-12) of the audit record, schema version 1 (``docs/audit-v1.md``)."""
+    return json.loads((resources.files("ksre_verifier.schemas") / AUDIT_RECORD_SCHEMA_FILE).read_text(encoding="utf-8"))
+
+
+@cache
+def _audit_validator() -> Draft202012Validator:
+    schema = load_audit_schema()
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+def audit_validator() -> Draft202012Validator:
+    return _audit_validator()

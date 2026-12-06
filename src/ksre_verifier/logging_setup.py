@@ -139,6 +139,17 @@ def log_event(
         return
 
 
+def write_audit_line(line: str) -> None:
+    """Write one audit line (the closed shape of ``audit``, never a log line) on the same stream and under the same lock. Never raises."""
+    try:
+        if isinstance(line, str) and "\n" not in line and "\r" not in line:
+            with _lock:
+                sys.stderr.write(line + "\n")
+                sys.stderr.flush()
+    except Exception:
+        return
+
+
 def log_call(
     event: str,
     transport: str,

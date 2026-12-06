@@ -16,7 +16,7 @@ import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 from . import __version__
 from .core import Verifier, canonical_json, floor_envelope, gate_of_call, tool_for_route
@@ -26,6 +26,9 @@ from .logging_setup import log_call, log_event
 from .metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE, Metrics
 from .pin import envelope_block, load_pin
 from .readiness import NOT_READY_DOCUMENT, Readiness
+
+if TYPE_CHECKING:
+    from .audit import Audit
 
 DEFAULT_REQUEST_TIMEOUT = 10.0
 #: Total time allowed for a client to deliver the request line, headers and body (the socket timeout only
@@ -184,6 +187,7 @@ def make_handler(
     allowed_hosts: frozenset[str] = frozenset(),
     readiness: Readiness | None = None,
     metrics: Metrics | None = None,
+    audit: Audit | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     ready_check = readiness if readiness is not None else Readiness(verifier)
     registry = metrics if metrics is not None else Metrics()
@@ -252,6 +256,8 @@ def make_handler(
                 registry.record_verification(envelope, time.perf_counter() - started)
             else:
                 registry.record_transport_rejection(envelope)
+            if audit is not None and (event == "request" or verification):
+                audit.emit("http", envelope, getattr(self, "_arguments", None))  # after the log line; never raises
 
         def _write(self, status: int, document: dict[str, Any]) -> None:
             try:
@@ -525,6 +531,7 @@ def make_server(
     allowed_hosts: Sequence[str] = (),
     readiness: Readiness | None = None,
     metrics: Metrics | None = None,
+    audit: Audit | None = None,
 ) -> LoopbackServer:
     """Bind a loopback-only server. Raises ``NonLoopbackHostError`` for any other address.
 
@@ -537,7 +544,7 @@ def make_server(
         raise ValueError("invalid allowed hosts")
     bind_host = resolve_bind_host(host) if allow_non_loopback else resolve_loopback_host(host)
     family = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
-    handler = make_handler(verifier, request_timeout, read_deadline, allowed_hosts=names, readiness=readiness, metrics=metrics)
+    handler = make_handler(verifier, request_timeout, read_deadline, allowed_hosts=names, readiness=readiness, metrics=metrics, audit=audit)
     server = LoopbackServer((bind_host, port), handler, family)
     if not allow_non_loopback:
         try:
@@ -560,10 +567,11 @@ def serve_http(
     commit_verified: bool | None = None,
     allow_non_loopback: bool = False,
     allowed_hosts: Sequence[str] = (),
+    audit: Audit | None = None,
 ) -> int:
     """Serve until SIGINT/SIGTERM. Emits one ``listening`` line with the real bound address. Returns 0."""
     server = make_server(verifier, host, port, request_timeout=request_timeout, read_deadline=read_deadline,
-                         allow_non_loopback=allow_non_loopback, allowed_hosts=allowed_hosts)
+                         allow_non_loopback=allow_non_loopback, allowed_hosts=allowed_hosts, audit=audit)
 
     def _stop(signum: int, frame: Any) -> None:
         threading.Thread(target=server.shutdown, daemon=True).start()

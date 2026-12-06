@@ -5,6 +5,9 @@ HTTP binds loopback by default. The only way to another address is the explicit 
 prints one static line (a JSON log line for a failed self-check or internal error, plain text for
 usage and bind errors); no argument value is ever echoed.
 
+The optional audit record (``--audit-log``, ``docs/audit-v1.md``) is off unless the flag is given: one JSON line per verification
+call on stderr, with no request text; without the flag the audit module is not imported.
+
 The optional risk judge (the ``evaluate_risk`` tool) is off unless ``--enable-risk-judge`` is given with a loopback
 ``--judge-url`` and a ``--judge-model``. Only then is the judge client module imported; no connection is opened at
 startup, and without the flag the process has no code that could open one.
@@ -59,6 +62,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--judge-model", default=None, help="model name sent to the judge")
     parser.add_argument("--judge-timeout-ms", type=int, default=None,
                         help="total time allowed for one judge call, 50..30000 (default 2000)")
+    parser.add_argument("--audit-log", action="store_true",
+                        help="write one structured audit record per verification call to stderr (hash and closed words only; see docs/audit-v1.md)")
     parser.add_argument("--version", action="version", version=f"kafka-sre-verifier-mcp {__version__}")
     return parser
 
@@ -129,6 +134,11 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
         commit_verified = verify_installed_commit()
         from .core import Verifier
 
+        audit_opt: dict[str, Any] = {}
+        if args.audit_log:
+            from .audit import Audit
+
+            audit_opt = {"audit": Audit()}  # passed only with the flag, so the default calls below are unchanged
         kb = None
         if args.bundle_dir is not None or args.overlay_dir is not None:
             from .kb import KbLoadError, load_knowledge_base
@@ -149,12 +159,12 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
         if args.transport == "stdio":
             from .mcp_stdio import serve_stdio
 
-            return serve_stdio(verifier)
+            return serve_stdio(verifier, **audit_opt)
         from .http_loopback import serve_http
 
         try:
             opt_in = {"allow_non_loopback": True, "allowed_hosts": allowed_hosts} if args.bind_non_loopback else {}  # the default call is unchanged
-            return serve_http(verifier, host, port, commit_verified=commit_verified, **opt_in)
+            return serve_http(verifier, host, port, commit_verified=commit_verified, **opt_in, **audit_opt)
         except NonLoopbackHostError:
             sys.stderr.write("refusing to start: only loopback addresses are allowed\n")
             return EXIT_USAGE
