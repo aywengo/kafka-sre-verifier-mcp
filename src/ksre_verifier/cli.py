@@ -3,6 +3,10 @@
 No flag disables the loopback restriction, fixes the clock or injects faults. Every startup failure
 prints one static line (a JSON log line for a failed self-check or internal error, plain text for
 usage and bind errors); no argument value is ever echoed.
+
+The optional risk judge (the ``evaluate_risk`` tool) is off unless ``--enable-risk-judge`` is given with a loopback
+``--judge-url`` and a ``--judge-model``. Only then is the judge client module imported; no connection is opened at
+startup, and without the flag the process has no code that could open one.
 """
 
 from __future__ import annotations
@@ -44,6 +48,12 @@ def _parser() -> argparse.ArgumentParser:
                         help=f"evaluation deadline, {DEADLINE_RANGE[0]}..{DEADLINE_RANGE[1]} (default {DEFAULT_DEADLINE_MS})")
     parser.add_argument("--bundle-dir", default=None, help="a directory holding one public knowledge-base bundle (verified at startup)")
     parser.add_argument("--overlay-dir", default=None, help="a directory of private Markdown and YAML notes (read at startup)")
+    parser.add_argument("--enable-risk-judge", action="store_true",
+                        help="enable the optional evaluate_risk judge (needs --judge-url and --judge-model)")
+    parser.add_argument("--judge-url", default=None, help="base URL of an OpenAI-compatible judge on this machine (http, loopback only)")
+    parser.add_argument("--judge-model", default=None, help="model name sent to the judge")
+    parser.add_argument("--judge-timeout-ms", type=int, default=None,
+                        help="total time allowed for one judge call, 50..30000 (default 2000)")
     parser.add_argument("--version", action="version", version=f"kafka-sre-verifier-mcp {__version__}")
     return parser
 
@@ -61,6 +71,12 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
     elif args.port is not None and not 0 <= args.port <= 65535:
         _parser().error("")
 
+    judge_options = (args.judge_url, args.judge_model, args.judge_timeout_ms)
+    if not args.enable_risk_judge and any(value is not None for value in judge_options):
+        _parser().error("")
+    if args.enable_risk_judge and (args.judge_url is None or args.judge_model is None):
+        _parser().error("")
+
     from .http_loopback import NonLoopbackHostError, resolve_loopback_host
 
     host = args.host if args.host is not None else DEFAULT_HOST
@@ -71,6 +87,23 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
         except NonLoopbackHostError:
             sys.stderr.write("refusing to start: only loopback addresses are allowed\n")
             return EXIT_USAGE
+
+    judge = None
+    if args.enable_risk_judge:
+        from .judge_loopback import DEFAULT_TIMEOUT_MS, TIMEOUT_RANGE_MS, JudgeClient, JudgeUrlError, parse_judge_url
+
+        timeout_ms = DEFAULT_TIMEOUT_MS if args.judge_timeout_ms is None else args.judge_timeout_ms
+        if not TIMEOUT_RANGE_MS[0] <= timeout_ms <= TIMEOUT_RANGE_MS[1]:
+            _parser().error("")
+        try:
+            parse_judge_url(args.judge_url)
+        except JudgeUrlError:
+            sys.stderr.write("refusing to start: the judge URL must be a plain http loopback URL\n")
+            return EXIT_USAGE
+        try:
+            judge = JudgeClient(args.judge_url, args.judge_model, timeout_ms)  # validates the model name; opens no connection
+        except ValueError:
+            _parser().error("")
 
     silence_dependency_output()
     try:
@@ -90,7 +123,7 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
             except KbLoadError as failure:
                 log_event("startup-error", level="error", transport=args.transport, reason=failure.reason)
                 return EXIT_SELF_CHECK
-        verifier = Verifier(deadline_seconds=args.deadline_ms / 1000.0, kb=kb)
+        verifier = Verifier(deadline_seconds=args.deadline_ms / 1000.0, kb=kb, judge=judge)
         if kb is not None:
             log_event("kb-loaded", transport=args.transport, **kb.log_counts())
     except Exception:

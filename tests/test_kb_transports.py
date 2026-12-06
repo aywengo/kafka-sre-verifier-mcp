@@ -24,7 +24,7 @@ FF, KB = "lookup_fact_frames", "lookup_kb"
 A = {"api_version": "1"}
 MANIFEST_SHA256 = hashlib.sha256((FIXTURE_BUNDLE / "manifest.json").read_bytes()).hexdigest()
 ALL_TOOLS = [
-    "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", FF, KB,
+    "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", FF, KB, "evaluate_risk",
 ]
 BOTH_FLAGS = ["--bundle-dir", str(FIXTURE_BUNDLE), "--overlay-dir", str(FIXTURE_OVERLAY)]
 NOT_LOADED = "verifier:rule/kb-not-loaded"
@@ -193,7 +193,7 @@ def test_the_answers_match_a_verifier_in_process(both):
         assert canonical_json(local.evaluate(tool, arguments)) == canonical_json(env)
 
 
-def test_both_transports_list_the_same_seven_tools_with_identical_schemas(both):
+def test_both_transports_list_the_same_eight_tools_with_identical_schemas(both):
     document = json.loads(both.http_tools_body)
     http_tools = document["tools"]
     assert [t["name"] for t in http_tools] == ALL_TOOLS

@@ -476,3 +476,47 @@ def test_the_listening_transport_stays_listen_only():
     assert "connect" in _calls(ast.parse("import socket\nsocket.socket().connect(('x', 1))"))
     assert "getaddrinfo" in _calls(ast.parse("socket.getaddrinfo(h, 1)"))
 
+
+
+# ----------------------------------------------------------------------------------- the judge client import
+
+JUDGE_CLIENT_MODULE = "judge_loopback"
+JUDGE_CLIENT_IMPORTER = "cli.py"
+
+
+def judge_client_imports(tree: ast.AST) -> list[tuple[ast.AST, bool]]:
+    """Every import of the judge client module in ``tree``, each with whether it sits inside a function body."""
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+
+    def inside_function(node: ast.AST) -> bool:
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return True
+        return False
+
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            hit = any(alias.name.split(".")[-1] == JUDGE_CLIENT_MODULE for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            hit = (node.module or "").split(".")[-1] == JUDGE_CLIENT_MODULE or any(alias.name == JUDGE_CLIENT_MODULE for alias in node.names)
+        else:
+            continue
+        if hit:
+            found.append((node, inside_function(node)))
+    return found
+
+
+def test_only_the_command_line_imports_the_judge_client_and_only_inside_a_function():
+    importers = {}
+    for path in sorted(SRC.glob("*.py")):
+        imports = judge_client_imports(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        if imports:
+            importers[path.name] = imports
+    assert set(importers) == {JUDGE_CLIENT_IMPORTER}
+    assert importers[JUDGE_CLIENT_IMPORTER] and all(inside for _, inside in importers[JUDGE_CLIENT_IMPORTER])
+    # the detector detects
+    assert [inside for _, inside in judge_client_imports(ast.parse("from .judge_loopback import X\ndef f():\n    from . import judge_loopback\n"))] == [False, True]
+    assert [inside for _, inside in judge_client_imports(ast.parse("import ksre_verifier.judge_loopback\nclass C:\n    def m(self):\n        import ksre_verifier.judge_loopback as j\n"))] == [False, True]
+    assert judge_client_imports(ast.parse("from .judge import X\nimport json")) == []

@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "evaluate_risk output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "tool",
+    "result",
+    "details",
+    "ontology",
+    "grants_write_authority"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "tool": {
+      "const": "evaluate_risk"
+    },
+    "result": {
+      "$ref": "#/$defs/verdict_payload"
+    },
+    "details": {
+      "$ref": "#/$defs/details"
+    },
+    "ontology": {
+      "$ref": "#/$defs/ontology"
+    },
+    "grants_write_authority": {
+      "const": false
+    }
+  },
+  "$defs": {
+    "ontology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "repository",
+        "version",
+        "git_commit",
+        "release_tag",
+        "bundle_digest",
+        "pin_status"
+      ],
+      "properties": {
+        "package": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "repository": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?!\\n)"
+        },
+        "git_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$(?!\\n)"
+        },
+        "release_tag": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "bundle_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
+        },
+        "pin_status": {
+          "enum": [
+            "release",
+            "unreleased-commit"
+          ]
+        }
+      }
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "judge"
+      ],
+      "properties": {
+        "judge": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "status",
+            "called",
+            "impact",
+            "verdict",
+            "failure",
+            "fail_safe",
+            "requires_human_confirmation",
+            "advisory"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "not-evaluated",
+                "not-enabled",
+                "deterministic-result-invalid",
+                "skipped",
+                "pass",
+                "warn",
+                "escalate",
+                "failed",
+                "unverified-judge"
+              ]
+            },
+            "called": {
+              "type": "boolean"
+            },
+            "impact": {
+              "enum": [
+                "high-impact",
+                "read-only-advice",
+                null
+              ]
+            },
+            "verdict": {
+              "enum": [
+                "pass",
+                "warn",
+                "escalate",
+                null
+              ]
+            },
+            "failure": {
+              "enum": [
+                "timeout",
+                "unreachable",
+                "malformed-reply",
+                null
+              ]
+            },
+            "fail_safe": {
+              "enum": [
+                "escalate",
+                "annotate",
+                null
+              ]
+            },
+            "requires_human_confirmation": {
+              "type": "boolean"
+            },
+            "advisory": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "rationale",
+                    "checklist"
+                  ],
+                  "properties": {
+                    "rationale": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 600,
+                      "pattern": "^[\\x20-\\x7e]*$(?!\\n)"
+                    },
+                    "checklist": {
+                      "type": "array",
+                      "minItems": 5,
+                      "maxItems": 5,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "status"
+                        ],
+                        "properties": {
+                          "id": {
+                            "enum": [
+                              "missing-caveats",
+                              "ambiguous-blast-radius",
+                              "contradicts-telemetry",
+                              "missing-rollback",
+                              "scope-exceeds-request"
+                            ]
+                          },
+                          "status": {
+                            "enum": [
+                              "ok",
+                              "concern",
+                              "not-applicable"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

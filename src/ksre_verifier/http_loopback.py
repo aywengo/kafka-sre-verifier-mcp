@@ -20,7 +20,7 @@ from typing import Any
 from . import __version__
 from .core import Verifier, canonical_json, gate_of_call, tool_for_route
 from .decode import MAX_BYTES, OK as LIMITS_OK, check_limits
-from .envelope import API_VERSION, internal_error_envelope, transport_failure_envelope
+from .envelope import API_VERSION, TOOL_EVALUATE_RISK, internal_error_envelope, transport_failure_envelope
 from .logging_setup import log_call, log_event
 from .pin import envelope_block, load_pin
 
@@ -220,7 +220,13 @@ def make_handler(
             status: int = HTTPStatus.OK
             result = envelope["result"]
             failure_mode = result.get("failure_mode")
-            if failure_mode in _FAILURE_STATUS:
+            # An ``evaluate_risk`` envelope the handler produced is a 200 verdict: a passed-through result keeps its own
+            # rules and failure mode, which are not the status of this call. Only the envelopes made before or outside
+            # the handler (``not-evaluated``) take the maps below.
+            decided = envelope.get("tool") == TOOL_EVALUATE_RISK and envelope["details"]["judge"]["status"] != "not-evaluated"
+            if decided:
+                pass
+            elif failure_mode in _FAILURE_STATUS:
                 status = _FAILURE_STATUS[failure_mode]
             elif result["violations"]:
                 status = _RULE_STATUS.get(result["violations"][0].get("rule"), HTTPStatus.OK)

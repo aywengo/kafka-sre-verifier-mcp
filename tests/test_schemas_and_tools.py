@@ -23,7 +23,7 @@ def walk(node: Any) -> Iterator[dict[str, Any]]:
             yield from walk(value)
 
 
-@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb"])
+@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb", "evaluate_risk"])
 @pytest.mark.parametrize("kind", ["input", "output"])
 def test_schemas_are_self_contained_draft_2020_12(tool, kind):
     schema = load_schema(tool, kind)
@@ -32,10 +32,10 @@ def test_schemas_are_self_contained_draft_2020_12(tool, kind):
     for node in walk(schema):
         if "$ref" in node:
             assert node["$ref"].startswith("#/"), "no external references"
-    assert len(SCHEMA_FILES) == 14
+    assert len(SCHEMA_FILES) == 16
 
 
-@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb"])
+@pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb", "evaluate_risk"])
 def test_output_schemas_are_closed(tool):
     schema = load_schema(tool, "output")
     objects = [n for n in walk(schema) if n.get("type") == "object" and "properties" in n]
@@ -68,8 +68,26 @@ def test_result_schema_is_the_installed_ontology_schema_narrowed(tool):
     assert installed["$defs"]["verdict"]["enum"] == ["pass", "escalate", "repair", "block"]
 
 
+def test_evaluate_risk_result_schema_keeps_claims_and_judge_and_requires_only_the_digest():
+    """The risk tool's result is the installed ontology schema complete: its input is already a verdict payload."""
+    from ksre import schemas as ksre_schemas
+
+    installed = ksre_schemas.load(ksre_schemas.VERDICT)
+    wrapper = load_schema("evaluate_risk", "output")["$defs"]["verdict_payload"]
+    (inlined,) = wrapper["allOf"]
+    assert wrapper["required"] == ["bundle_digest"]
+    assert inlined["$defs"] == installed["$defs"] and inlined["required"] == installed["required"]
+    assert inlined["properties"] == installed["properties"] and inlined["additionalProperties"] is False
+    deterministic = load_schema("evaluate_risk", "input")["properties"]["deterministic_result"]
+    (embedded,) = deterministic["allOf"]
+    assert "required" not in deterministic and embedded["$defs"] == installed["$defs"]
+    assert set(installed["properties"]) - set(embedded["properties"]) == {"judge"}
+    for name, definition in embedded["properties"].items():
+        assert definition == installed["properties"][name]
+
+
 def test_unverified_is_never_a_verdict():
-    for tool in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb"):
+    for tool in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb", "evaluate_risk"):
         verdict = load_schema(tool, "output")["$defs"]["verdict_payload"]["allOf"][0]["$defs"]["verdict"]["enum"]
         assert "unverified" not in verdict
 
@@ -121,7 +139,7 @@ def test_input_schemas_are_closed_where_the_contract_says_so():
 
 
 def test_no_format_keyword_is_relied_upon():
-    for tool in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb"):
+    for tool in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb", "evaluate_risk"):
         for kind in ("input", "output"):
             assert all("format" not in n for n in walk(load_schema(tool, kind)) if "properties" not in n)
 
@@ -144,7 +162,7 @@ def test_tool_descriptors():
     tools = Verifier().tools()
     assert [t["name"] for t in tools] == [
         "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command",
-        "lookup_fact_frames", "lookup_kb",
+        "lookup_fact_frames", "lookup_kb", "evaluate_risk",
     ]
     for tool in tools:
         assert set(tool) == {"name", "description", "inputSchema", "outputSchema"}

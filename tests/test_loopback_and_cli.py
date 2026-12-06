@@ -193,7 +193,8 @@ def test_deadline_bounds_are_inclusive(deadline):
 
 def test_the_only_flags_are_the_documented_ones():
     options = {opt for opt in cli._parser()._option_string_actions}
-    assert options == {"-h", "--help", "--transport", "--host", "--port", "--deadline-ms", "--bundle-dir", "--overlay-dir", "--version"}
+    assert options == {"-h", "--help", "--transport", "--host", "--port", "--deadline-ms", "--bundle-dir", "--overlay-dir", "--version",
+                       "--enable-risk-judge", "--judge-url", "--judge-model", "--judge-timeout-ms"}
 
 
 def test_http_sigterm_and_sigint_exit_zero(tmp_path):

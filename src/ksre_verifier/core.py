@@ -27,6 +27,7 @@ from .ontology import Ontology, get_ontology
 from .ownership_stage import check_ownership
 from .pin import load_pin
 from .preconditions_stage import check_preconditions
+from .risk_judge import evaluate_risk
 from .routes import http_route_for, tool_for_route
 from .sanitize import sanitize_path
 from .schemas import input_validator
@@ -81,6 +82,7 @@ class Verifier:
         plan_diagnostic_investigation: Callable[..., Any] | None = None,
         ontology: Ontology | None = None,
         kb: KnowledgeBase | None = None,
+        judge: Any = None,
     ) -> None:
         self._clock = clock or _real_clock
         self._deadline = float(deadline_seconds)
@@ -89,6 +91,7 @@ class Verifier:
         self._plan = plan_diagnostic_investigation or ksre_causal.plan_diagnostic_investigation
         self._ontology = ontology or get_ontology()
         self._kb = kb
+        self._judge = judge  # any object with post_json(payload), model and timeout_ms; never imported here
         load_pin()  # fail early on an invalid pin
         self._last_resort = {
             (tool, gate): env.internal_error_envelope(tool, gate)
@@ -133,6 +136,14 @@ class Verifier:
 
     def _run_with_deadline(self, tool: str, arguments: object, gate: str) -> tuple[dict[str, Any] | None, bool]:
         call = _Call()
+        deadline = self._deadline
+        if tool == env.TOOL_EVALUATE_RISK and self._judge is not None:
+            # The judge client enforces its own total deadline; the generic one allows for it, so a slow judge is
+            # decided by the fail-safe policy and not by ``evaluation-timeout``.
+            try:
+                deadline += float(self._judge.timeout_ms) / 1000.0
+            except Exception:
+                pass
 
         def work() -> None:
             result: dict[str, Any] | None
@@ -151,7 +162,7 @@ class Verifier:
             worker.start()
         except Exception:
             return None, False
-        if not call.event.wait(self._deadline):
+        if not call.event.wait(deadline):
             with call.lock:
                 if not call.done:
                     call.abandoned = True
@@ -172,6 +183,7 @@ class Verifier:
             evaluate_action_preconditions=self._evaluate,
             plan_diagnostic_investigation=self._plan,
             kb=self._kb,
+            judge=self._judge,
         )
 
     def _evaluate_stages(self, tool: str, arguments: object, gate: str) -> dict[str, Any]:
@@ -205,7 +217,7 @@ class Verifier:
             return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml")
         # Stage 4: forbidden operations: a shell fragment anywhere (both tools), then the verbs.
         fragment = forbidden.shell_fragment_path(
-            args, yaml_exempt=tool == env.TOOL_CHECK_MANIFEST, full_evidence=tool in env.KB_TOOLS
+            args, yaml_exempt=tool == env.TOOL_CHECK_MANIFEST, full_evidence=tool in env.KB_TOOLS or tool == env.TOOL_EVALUATE_RISK
         )
         if fragment is not None:
             return env.build(
@@ -248,6 +260,8 @@ class Verifier:
             return lookup_fact_frames(ctx)
         if tool == env.TOOL_LOOKUP_KB:
             return lookup_kb(ctx)
+        if tool == env.TOOL_EVALUATE_RISK:
+            return evaluate_risk(ctx)
         if tool == env.TOOL_CHECK_ACTION:
             return self._check_action(ctx)
         raise EvaluationError
