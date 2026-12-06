@@ -9,20 +9,23 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import signal
 import socket
 import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Sequence
 
 from . import __version__
 from .core import Verifier, canonical_json, floor_envelope, gate_of_call, tool_for_route
 from .decode import MAX_BYTES, OK as LIMITS_OK, check_limits
 from .envelope import API_VERSION, TOOL_EVALUATE_RISK, internal_error_envelope, transport_failure_envelope
 from .logging_setup import log_call, log_event
+from .metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE, Metrics
 from .pin import envelope_block, load_pin
+from .readiness import NOT_READY_DOCUMENT, Readiness
 
 DEFAULT_REQUEST_TIMEOUT = 10.0
 #: Total time allowed for a client to deliver the request line, headers and body (the socket timeout only
@@ -30,6 +33,10 @@ DEFAULT_REQUEST_TIMEOUT = 10.0
 DEFAULT_READ_DEADLINE = 10.0
 SERVER_TOKEN = "kafka-sre-verifier-mcp"
 TOOLS_ROUTE = "/v1/tools"
+HEALTH_ROUTE, READY_ROUTE, METRICS_ROUTE = "/healthz", "/readyz", "/metrics"
+#: GET-only operational routes: a successful GET writes no log line and is not a verification.
+OPS_ROUTES = frozenset({HEALTH_ROUTE, READY_ROUTE, METRICS_ROUTE})
+MAX_ALLOWED_HOSTS = 8
 
 #: Status by the verifier rule of the first violation. ``malformed-payload`` is deliberately absent: it
 #: is also the rule of a schema-invalid request, which is a 200 verdict, so an undecodable body is
@@ -51,6 +58,8 @@ _SEND_ERROR_STATUS = {
 DRAIN_LIMIT = 1 << 20
 DRAIN_TIMEOUT = 2.0
 _LOOPBACK_HOST_NAMES = frozenset({"127.0.0.1", "localhost", "[::1]"})
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_ALLOWED_HOST = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
 
 
 class NonLoopbackHostError(ValueError):
@@ -80,12 +89,48 @@ def resolve_loopback_host(host: object) -> str:
     raise NonLoopbackHostError
 
 
-def host_header_allowed(value: str, bound_host: str, bound_port: int) -> bool:
-    """Whether a ``Host`` header names this server: a loopback name or the bound address, on the bound port.
+class BindHostError(ValueError):
+    """The listen address of the opt-in bind is not a literal IP address. The message is static."""
 
-    The accepted names are ``localhost``, ``127.0.0.1``, ``[::1]`` and the literal address the socket is
-    bound to (bracketed when IPv6). A port, when present, must be the bound port (1..65535). Matching is
-    textual: no DNS lookup is made and nothing outside loopback is ever accepted.
+    def __init__(self) -> None:
+        super().__init__("the listen address must be a literal IP address")
+
+
+def resolve_bind_host(host: object) -> str:
+    """The gate of the opt-in non-loopback bind: ``localhost`` (bound as ``127.0.0.1``) or any literal IP address.
+
+    No DNS name, no zone id and no IPv4-mapped IPv6 address (as in ``resolve_loopback_host``); no lookup is ever made.
+    """
+    if isinstance(host, str):
+        if host == "localhost":
+            return "127.0.0.1"
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            raise BindHostError from None
+        if "%" not in host and not (isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None):
+            return str(address)
+    raise BindHostError
+
+
+def valid_allowed_host(name: object) -> bool:
+    """A lower-case DNS name without a port: labels of ``[a-z0-9]`` and inner ``-``, 1 to 63 characters each, at most 253 in all."""
+    return isinstance(name, str) and len(name) <= 253 and _ALLOWED_HOST.fullmatch(name) is not None
+
+
+def _unspecified(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_unspecified
+    except ValueError:
+        return False
+
+
+def host_header_allowed(value: str, bound_host: str, bound_port: int, allowed_hosts: frozenset[str] = frozenset()) -> bool:
+    """Whether a ``Host`` header names this server: a loopback name, the bound address or an allowed host, on the bound port.
+
+    The accepted names are ``localhost``, ``127.0.0.1``, ``[::1]``, the literal address the socket is
+    bound to (bracketed when IPv6; a wildcard address is no name) and the ``allowed_hosts`` of the opt-in bind. A port,
+    when present, must be the bound port (1..65535). Matching is textual: no DNS lookup is ever made.
     """
     text = value.strip().lower()
     if text.startswith("["):
@@ -99,7 +144,9 @@ def host_header_allowed(value: str, bound_host: str, bound_port: int) -> bool:
     else:
         name, colon, port = text.partition(":")
         port = port if colon else None
-    allowed = _LOOPBACK_HOST_NAMES | {f"[{bound_host.lower()}]" if ":" in bound_host else bound_host.lower()}
+    allowed = _LOOPBACK_HOST_NAMES | allowed_hosts
+    if not _unspecified(bound_host):
+        allowed = allowed | {f"[{bound_host.lower()}]" if ":" in bound_host else bound_host.lower()}
     if name not in allowed:
         return False
     if port is None:
@@ -130,8 +177,17 @@ def strict_loads(raw: bytes) -> Any:
 
 
 def make_handler(
-    verifier: Verifier, request_timeout: float, read_deadline: float = DEFAULT_READ_DEADLINE
+    verifier: Verifier,
+    request_timeout: float,
+    read_deadline: float = DEFAULT_READ_DEADLINE,
+    *,
+    allowed_hosts: frozenset[str] = frozenset(),
+    readiness: Readiness | None = None,
+    metrics: Metrics | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    ready_check = readiness if readiness is not None else Readiness(verifier)
+    registry = metrics if metrics is not None else Metrics()
+
     class Handler(BaseHTTPRequestHandler):
         server_version = SERVER_TOKEN
         sys_version = ""
@@ -188,18 +244,31 @@ def make_handler(
 
         # ---- responses
 
-        def _log(self, event: str, envelope: dict[str, Any], nbytes: int | None, started: float) -> None:
+        def _log(self, event: str, envelope: dict[str, Any], nbytes: int | None, started: float, verification: bool = False) -> None:
             self._logged = True
             log_call(event, "http", envelope, nbytes, started)
+            # A verification call is a ``request`` event or a decoded-body limit rejection; any other ``rejected`` event is a transport rejection.
+            if event == "request" or verification:
+                registry.record_verification(envelope, time.perf_counter() - started)
+            else:
+                registry.record_transport_rejection(envelope)
 
         def _write(self, status: int, document: dict[str, Any]) -> None:
-            self._written = True
             try:
                 body = canonical_json(document).encode("utf-8")
+            except Exception:
+                self._written = True
+                self.close_connection = True
+                return
+            self._send(status, body, "application/json; charset=utf-8")
+
+        def _send(self, status: int, body: bytes, content_type: str) -> None:
+            self._written = True
+            try:
                 self.request_version = "HTTP/1.0"  # always send a full status line and headers
                 self.send_response_only(status, HTTPStatus(status).phrase)
                 self.send_header("Server", SERVER_TOKEN)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
@@ -211,7 +280,7 @@ def make_handler(
                 pass
             self.close_connection = True
 
-        def _reject(self, status: int, code: str = "malformed-payload", tool: str | None = None, started: float | None = None, nbytes: int | None = None, gate: str | None = None) -> None:
+        def _reject(self, status: int, code: str = "malformed-payload", tool: str | None = None, started: float | None = None, nbytes: int | None = None, gate: str | None = None, verification: bool = False) -> None:
             envelope = transport_failure_envelope(code, tool, gate)
             if tool == TOOL_EVALUATE_RISK:
                 # The block floor of ``evaluate_risk`` also covers the answers made here (stdio floors them in the core);
@@ -220,7 +289,7 @@ def make_handler(
                 if arguments is not None:
                     envelope = floor_envelope(envelope, arguments)
             self._write(status, envelope)
-            self._log("rejected", envelope, nbytes, started if started is not None else time.perf_counter())
+            self._log("rejected", envelope, nbytes, started if started is not None else time.perf_counter(), verification)
 
         def _respond_evaluated(self, envelope: dict[str, Any], started: float, nbytes: int | None) -> None:
             status: int = HTTPStatus.OK
@@ -244,7 +313,7 @@ def make_handler(
         def _host_ok(self) -> bool:
             values = self.headers.get_all("Host") or []
             bound = self.server.server_address
-            return len(values) == 1 and host_header_allowed(values[0], str(bound[0]), int(bound[1]))
+            return len(values) == 1 and host_header_allowed(values[0], str(bound[0]), int(bound[1]), allowed_hosts)
 
         def _route(self) -> str:
             return self.path.split("?", 1)[0].split("#", 1)[0]
@@ -341,7 +410,9 @@ def make_handler(
 
         def _get(self, started: float) -> None:
             route = self._route()
-            if route == TOOLS_ROUTE:
+            if route in OPS_ROUTES:
+                self._ops(route)
+            elif route == TOOLS_ROUTE:
                 pin = load_pin()
                 document = {
                     "api_version": API_VERSION,
@@ -357,11 +428,24 @@ def make_handler(
                 self._write(HTTPStatus.NOT_FOUND, envelope)
                 self._log("rejected", envelope, None, started)
 
+        def _ops(self, route: str) -> None:
+            """``/healthz``, ``/readyz`` and ``/metrics``: static or closed-word bodies, no log line, not a verification."""
+            if route == HEALTH_ROUTE:
+                self._write(HTTPStatus.OK, {"status": "ok"})
+            elif route == READY_ROUTE:
+                try:
+                    ready, document = ready_check.check()
+                except Exception:
+                    ready, document = False, NOT_READY_DOCUMENT  # the readiness check never raises; this holds for an injected one too
+                self._write(HTTPStatus.OK if ready else HTTPStatus.SERVICE_UNAVAILABLE, document)
+            else:
+                self._send(HTTPStatus.OK, registry.render().encode("utf-8"), METRICS_CONTENT_TYPE)
+
         def _post(self, started: float) -> None:
             route = self._route()
             tool = tool_for_route(route)
             if tool is None:
-                if route == TOOLS_ROUTE:
+                if route == TOOLS_ROUTE or route in OPS_ROUTES:
                     self._reject(HTTPStatus.METHOD_NOT_ALLOWED, started=started)
                     return
                 envelope = verifier.evaluate("unknown", None)
@@ -404,7 +488,7 @@ def make_handler(
             if limit != LIMITS_OK:
                 status = HTTPStatus.REQUEST_ENTITY_TOO_LARGE if limit == "payload-too-large" else HTTPStatus.BAD_REQUEST
                 # The body decoded to an object, so its gate is knowable: the same derivation as the core's.
-                self._reject(status, limit, tool, started, length, gate_of_call(tool, arguments))
+                self._reject(status, limit, tool, started, length, gate_of_call(tool, arguments), verification=True)
                 return
             self._respond_evaluated(verifier.evaluate(tool, arguments), started, length)
 
@@ -437,18 +521,32 @@ def make_server(
     *,
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
     read_deadline: float = DEFAULT_READ_DEADLINE,
+    allow_non_loopback: bool = False,
+    allowed_hosts: Sequence[str] = (),
+    readiness: Readiness | None = None,
+    metrics: Metrics | None = None,
 ) -> LoopbackServer:
-    """Bind a loopback-only server. Raises ``NonLoopbackHostError`` for any other address."""
-    bind_host = resolve_loopback_host(host)
+    """Bind a loopback-only server. Raises ``NonLoopbackHostError`` for any other address.
+
+    ``allow_non_loopback`` is the opt-in bind: any literal IP address (``BindHostError`` otherwise), and ``allowed_hosts``
+    (at most ``MAX_ALLOWED_HOSTS`` lower-case DNS names, ``ValueError`` otherwise) are accepted ``Host`` names besides the
+    loopback ones. ``allowed_hosts`` without the opt-in is a ``ValueError``.
+    """
+    names = frozenset(allowed_hosts)
+    if len(tuple(allowed_hosts)) > MAX_ALLOWED_HOSTS or not all(valid_allowed_host(name) for name in names) or (names and not allow_non_loopback):
+        raise ValueError("invalid allowed hosts")
+    bind_host = resolve_bind_host(host) if allow_non_loopback else resolve_loopback_host(host)
     family = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
-    server = LoopbackServer((bind_host, port), make_handler(verifier, request_timeout, read_deadline), family)
-    try:
-        actual = server.server_address[0]
-        if not isinstance(actual, str) or not ipaddress.ip_address(actual).is_loopback:
-            raise NonLoopbackHostError
-    except Exception:
-        server.server_close()
-        raise NonLoopbackHostError from None
+    handler = make_handler(verifier, request_timeout, read_deadline, allowed_hosts=names, readiness=readiness, metrics=metrics)
+    server = LoopbackServer((bind_host, port), handler, family)
+    if not allow_non_loopback:
+        try:
+            actual = server.server_address[0]
+            if not isinstance(actual, str) or not ipaddress.ip_address(actual).is_loopback:
+                raise NonLoopbackHostError
+        except Exception:
+            server.server_close()
+            raise NonLoopbackHostError from None
     return server
 
 
@@ -460,9 +558,12 @@ def serve_http(
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
     read_deadline: float = DEFAULT_READ_DEADLINE,
     commit_verified: bool | None = None,
+    allow_non_loopback: bool = False,
+    allowed_hosts: Sequence[str] = (),
 ) -> int:
     """Serve until SIGINT/SIGTERM. Emits one ``listening`` line with the real bound address. Returns 0."""
-    server = make_server(verifier, host, port, request_timeout=request_timeout, read_deadline=read_deadline)
+    server = make_server(verifier, host, port, request_timeout=request_timeout, read_deadline=read_deadline,
+                         allow_non_loopback=allow_non_loopback, allowed_hosts=allowed_hosts)
 
     def _stop(signum: int, frame: Any) -> None:
         threading.Thread(target=server.shutdown, daemon=True).start()

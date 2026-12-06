@@ -1,6 +1,7 @@
 """Command line entry point: ``kafka-sre-verifier-mcp --transport {stdio,http}``.
 
-No flag disables the loopback restriction, fixes the clock or injects faults. Every startup failure
+HTTP binds loopback by default. The only way to another address is the explicit ``--bind-non-loopback``
+(with ``--allowed-host`` for the ``Host`` names a client may use); no flag fixes the clock or injects faults. Every startup failure
 prints one static line (a JSON log line for a failed self-check or internal error, plain text for
 usage and bind errors); no argument value is ever echoed.
 
@@ -44,6 +45,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--transport", required=True, choices=("stdio", "http"), help="stdio MCP server or loopback HTTP server")
     parser.add_argument("--host", default=None, help=f"http only; a loopback address (default {DEFAULT_HOST})")
     parser.add_argument("--port", type=int, default=None, help=f"http only; 0 picks an ephemeral port (default {DEFAULT_PORT})")
+    parser.add_argument("--bind-non-loopback", action="store_true",
+                        help="http only; allow --host to be any literal IP address (default host stays loopback)")
+    parser.add_argument("--allowed-host", action="append", default=None,
+                        help="http only, with --bind-non-loopback; a lower-case DNS name accepted in the Host header (repeatable, at most 8)")
     parser.add_argument("--deadline-ms", type=int, default=DEFAULT_DEADLINE_MS,
                         help=f"evaluation deadline, {DEADLINE_RANGE[0]}..{DEADLINE_RANGE[1]} (default {DEFAULT_DEADLINE_MS})")
     parser.add_argument("--bundle-dir", default=None, help="a directory holding one public knowledge-base bundle (verified at startup)")
@@ -65,9 +70,18 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
         _parser().error("")
     if args.bundle_dir == "" or args.overlay_dir == "":
         _parser().error("")
+    from .http_loopback import (
+        MAX_ALLOWED_HOSTS, BindHostError, NonLoopbackHostError, resolve_bind_host, resolve_loopback_host, valid_allowed_host,
+    )
+
+    allowed_hosts = tuple(args.allowed_host or ())
     if args.transport == "stdio":
-        if args.host is not None or args.port is not None:
+        if args.host is not None or args.port is not None or args.bind_non_loopback or allowed_hosts:
             _parser().error("")
+    elif allowed_hosts and not args.bind_non_loopback:
+        _parser().error("")
+    elif len(allowed_hosts) > MAX_ALLOWED_HOSTS or not all(valid_allowed_host(name) for name in allowed_hosts):
+        _parser().error("")
     elif args.port is not None and not 0 <= args.port <= 65535:
         _parser().error("")
 
@@ -77,15 +91,16 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
     if args.enable_risk_judge and (args.judge_url is None or args.judge_model is None):
         _parser().error("")
 
-    from .http_loopback import NonLoopbackHostError, resolve_loopback_host
-
     host = args.host if args.host is not None else DEFAULT_HOST
     port = args.port if args.port is not None else DEFAULT_PORT
     if args.transport == "http":
         try:
-            resolve_loopback_host(host)
+            (resolve_bind_host if args.bind_non_loopback else resolve_loopback_host)(host)
         except NonLoopbackHostError:
             sys.stderr.write("refusing to start: only loopback addresses are allowed\n")
+            return EXIT_USAGE
+        except BindHostError:
+            sys.stderr.write("refusing to start: the listen address must be a literal IP address\n")
             return EXIT_USAGE
 
     judge = None
@@ -138,7 +153,8 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
         from .http_loopback import serve_http
 
         try:
-            return serve_http(verifier, host, port, commit_verified=commit_verified)
+            opt_in = {"allow_non_loopback": True, "allowed_hosts": allowed_hosts} if args.bind_non_loopback else {}  # the default call is unchanged
+            return serve_http(verifier, host, port, commit_verified=commit_verified, **opt_in)
         except NonLoopbackHostError:
             sys.stderr.write("refusing to start: only loopback addresses are allowed\n")
             return EXIT_USAGE

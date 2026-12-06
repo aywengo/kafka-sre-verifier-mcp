@@ -130,6 +130,11 @@ class Verifier:
     def tools(self) -> list[dict[str, Any]]:
         return tool_descriptors()
 
+    @property
+    def knowledge_base(self) -> KnowledgeBase | None:
+        """The loaded knowledge base (read-only), or ``None``; the readiness check compares its identity with a startup snapshot."""
+        return self._kb
+
     def evaluate(self, tool_name: str, arguments: object) -> dict[str, Any]:
         """Evaluate one call. Never raises; always returns a schema-valid envelope.
 

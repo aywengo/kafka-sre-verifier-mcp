@@ -113,7 +113,7 @@ def test_404_unknown_route_any_method(server):
     for method, body in (("POST", good()), ("GET", None)):
         status, headers, raw = server.request(method, "/v1/check-everything", body, JSON if body else None)
         check_envelope_response(status, headers, raw, 404, "unknown-tool", tool="unknown")
-    for path in ("/", "/v1", "/v1/", "/v1/check-action/", "/v1/tools/x", "/health", "/metrics", "/v1/check_action"):
+    for path in ("/", "/v1", "/v1/", "/v1/check-action/", "/v1/tools/x", "/health", "/v1/check_action"):
         status, headers, raw = server.request("GET", path)
         check_envelope_response(status, headers, raw, 404, "unknown-tool", tool="unknown")
 
