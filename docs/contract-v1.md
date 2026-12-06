@@ -993,8 +993,10 @@ with one dot and equals `s` plus that dot (a symbol at the end of a sentence). C
 sensitive. The fields of a record are its `title`, each of its `conditions`, and its `text`. A symbol
 is never matched inside a longer token: `min.insync.replicas` does not match
 `default.min.insync.replicas`. For the public frames the same rule built `by_config_key` (12.2); the
-fields there are the frame's title, condition and claim. In `lookup_kb` the field is the served text,
-so a symbol that occurs only after the 2000th character of a frame claim is not matched there.
+fields there are the frame's title, condition and claim. In `lookup_kb` the field is the whole text
+of the record, not the served text: for a public frame it is the whole claim, so a symbol that
+occurs only after the 2000th character of a claim is matched (`exact-symbol`) although the served
+`text` is cut at 2000 characters and `text_truncated` is true.
 
 #### lookup_fact_frames matching
 
@@ -1018,8 +1020,9 @@ All given filters hold (AND).
 #### lookup_kb matching
 
 - Lexical tokens of a string are the maximal runs of `[A-Za-z0-9]+`, lower-cased. A record's document
-  is the concatenation of the lexical tokens of its title, each condition and its text, in that
-  order. `dl` is its length and `tf(t)` the occurrences of `t` in it.
+  is the concatenation of the lexical tokens of its title, each condition and its whole text (for a
+  public frame the whole claim, not the served text that is cut at 2000 characters), in that order.
+  `dl` is its length, so document length uses the full text, and `tf(t)` the occurrences of `t` in it.
 - Corpus statistics are computed once, at startup, over all served records (bundle and overlay
   together), before any filter: `N` is the record count, `df(t)` the number of records that hold `t`,
   `avgdl = fsum(dl) / N`, `idf(t) = ln(1 + (N - df(t) + 0.5) / (df(t) + 0.5))`.
@@ -1419,7 +1422,10 @@ service opens a file of a knowledge-base directory, and no request reads a file.
   drive prefix (a letter and a colon), is not absolute, and has no empty, `.` or `..` component.
 - Every directory on the way is opened relative to its parent descriptor with `O_NOFOLLOW`; the
   file is opened the same way, without blocking. A symlink at any component therefore fails in the
-  kernel, and there is no gap between a check and the use.
+  kernel, and there is no gap between a check and the use for links. The regular-file, device and
+  size checks are made with `fstat` on the opened descriptor. A caller may also require that the
+  opened descriptor has exactly one hard link (`fstat`); the overlay loader does, the bundle loader
+  does not. What a directory listing reported earlier (a link count, a size) is only a first filter.
 - The opened file must be a regular file on the same device as the root. A FIFO, a socket, a device
   and a file on another device fail.
 - At most `limit + 1` bytes are read; more than `limit` is a failure. Every descriptor is closed.
@@ -1437,7 +1443,8 @@ All of the following runs at startup. Any failure rejects the whole bundle (exit
 
 Limits: at most 4096 artifacts, at most 64 MiB for one artifact, at most 256 MiB for the sum of the
 declared artifact sizes, `manifest.json` at most 8 MiB, `SHA256SUMS` at most 1 MiB, and at most 16384
-directory entries in the tree check. The loader holds the artifact bytes in memory while it verifies.
+directory entries in the tree check (each directory is listed with the remaining budget, so a directory
+that is too large is rejected without being read into memory). The loader holds the artifact bytes in memory while it verifies.
 
 1. `manifest.json` is read once. `manifest_sha256` is the SHA-256 of those bytes (12.4).
 2. The manifest is parsed strictly: UTF-8, JSON, no duplicate key, no `NaN` or `Infinity`, the top
@@ -1563,7 +1570,8 @@ hidden ones included.
 
 *Whole-overlay rejection* (exit code 3, reason `kb-overlay-rejected`): the root cannot be opened;
 a directory cannot be opened or listed; more than 20000 entries; more than 2000 overlay files; more
-than 33554432 bytes of overlay files in total (the sum of their listed sizes); more than 50000 records;
+than 33554432 bytes of overlay files in total (the sum, over the files, of the larger of the listed
+size and the number of bytes actually read); more than 50000 records;
 an unsupported platform; an unexpected internal error. A file that is refused as an entry does not
 count toward the file and byte bounds.
 
@@ -1575,8 +1583,8 @@ rest loads:
 - a directory deeper than 8 levels below the root;
 - a directory, or an overlay file (a name that ends in `.md`, `.yaml` or `.yml`), whose name does not
   match `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$` (a directory with such a name is not descended);
-- an overlay file with more than one hard link, on another device than the root, or larger than
-  262144 bytes;
+- an overlay file with more than one hard link (by the listing, and again on the opened
+  descriptor), on another device than the root, or larger than 262144 bytes;
 - an overlay file that cannot be read when it is opened (it vanished or was replaced after it was
   listed).
 
@@ -1679,6 +1687,9 @@ mapping, refuses the file. Unknown front-matter keys are ignored as metadata (si
 - A section is cut into parts of at most 2000 characters: paragraphs (runs of lines separated by
   blank lines outside fences) are packed greedily in order; one paragraph longer than 2000 characters
   is cut at line ends; one line longer than 2000 characters is cut at 2000 characters.
+- A file may yield at most 500 records. A Markdown file that would yield more is refused as
+  `malformed` (it does not reject the overlay), and the rest loads. The 50000-record bound of the
+  whole overlay stays, and a file that stays within 500 can still reject the overlay by it.
 - Each part with a non-blank line is one record. Its text is the part's lines joined with a line
   feed, with leading and trailing blank lines removed. Its line range is the 1-based numbers of its
   first and last kept line in the normalised file; front matter lines count.

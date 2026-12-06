@@ -322,3 +322,18 @@ def test_list_dir_reads_no_more_than_one_entry_past_the_bound(tmp_path, monkeypa
         error = reason_of(fs.list_dir, "", 1)
     assert error.reason == "too-many-entries"
     assert len(seen) == 2
+
+
+def test_single_link_refuses_a_hard_linked_file_and_the_default_reads_it(tmp_path):
+    root = make_tree(tmp_path)
+    (root / "one.txt").write_bytes(b"data")
+    os.link(root / "one.txt", root / "two.txt")
+    with kb_fs.open_root(root) as fs:
+        assert fs.read("one.txt", 100) == b"data"  # default: unchanged
+        assert fs.read("two.txt", 100, single_link=False) == b"data"
+        with pytest.raises(KbFsError) as caught:
+            fs.read("one.txt", 100, single_link=True)
+        error = caught.value
+        assert error.reason == "multiple-links"
+        assert_clean(error, tmp_path)
+        assert fs.read("empty.txt", 100, single_link=True) == b""  # a file with one link reads

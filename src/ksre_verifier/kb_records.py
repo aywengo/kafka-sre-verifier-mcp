@@ -73,6 +73,9 @@ class KbRecord:
     #: Symptom ids that the record declares (an overlay record may list them). Never part of a response
     #: record: ``render_record`` does not emit it, so the JSON shape of contract 4.4 is unchanged.
     symptoms: tuple[str, ...] = ()
+    #: The whole text when ``text`` was cut at ``MAX_TEXT`` (``None`` otherwise). Never part of a response record:
+    #: the index reads it, so symbols and BM25 statistics see the whole text; only ``text`` is served.
+    full_text: str | None = None
 
 
 def render_record(record: KbRecord, rank: int = PLACEHOLDER_RANK, match: str = PLACEHOLDER_MATCH) -> dict[str, Any]:

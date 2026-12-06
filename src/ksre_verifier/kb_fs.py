@@ -4,7 +4,7 @@ This is the only module that may call ``os.open``. A root directory is opened on
 it is walked one component at a time with ``dir_fd``, ``O_NOFOLLOW`` on every component, so a symlink
 at any level fails in the kernel and there is no check-then-use gap. A leaf is opened without
 blocking (a FIFO cannot hang the reader), checked with ``fstat`` (a regular file on the device of the
-root) and read for at most ``limit + 1`` bytes. Directories are listed by descriptor and the entries
+root, with one hard link when the caller asks) and read for at most ``limit + 1`` bytes. Directories are listed by descriptor and the entries
 are classified without following links.
 
 Every failure raises ``KbFsError`` with a code from ``REASONS``. The error carries no path, no errno
@@ -27,6 +27,7 @@ REASONS: Final = frozenset(
         "unopenable",  # open failed: missing, a symlink at a component, no permission, a bad root
         "not-regular",  # the leaf is not a regular file
         "other-device",  # the leaf is on another device than the root
+        "multiple-links",  # ``single_link`` was asked for and the opened file has more than one hard link
         "too-large",  # more than ``limit`` bytes
         "read-failed",  # the read failed
         "list-failed",  # the directory cannot be listed
@@ -147,8 +148,12 @@ class Root:
             _close(current)
             raise
 
-    def read(self, rel: str, limit: int) -> bytes:
-        """The bytes of the regular file ``rel`` below the root; at most ``limit`` bytes."""
+    def read(self, rel: str, limit: int, *, single_link: bool = False) -> bytes:
+        """The bytes of the regular file ``rel`` below the root; at most ``limit`` bytes.
+
+        With ``single_link`` the opened descriptor must have exactly one hard link (``fstat``), so the check is
+        made on the file that is read and not on a directory listing that may be stale.
+        """
         parts = split_relative(rel)
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
             raise KbFsError("too-large")
@@ -164,6 +169,8 @@ class Root:
                 code = "not-regular"
             elif info.st_dev != self.device:
                 code = "other-device"
+            elif single_link and info.st_nlink != 1:
+                code = "multiple-links"
             elif info.st_size > limit:
                 code = "too-large"
             else:

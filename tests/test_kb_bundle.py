@@ -692,6 +692,29 @@ def test_every_artifact_is_read_once_through_the_read_rule(tmp_path, monkeypatch
 # rule 6: the tree
 
 
+def test_the_tree_check_bounds_the_listing_itself(tmp_path, monkeypatch):
+    target = plain(tmp_path)
+    for i in range(40):
+        (target / f"extra{i:02d}.txt").write_bytes(b"x")
+    calls, raised = [], []
+    real = kb_fs.Root.list_dir
+
+    def spy(self, rel="", max_entries=None):
+        calls.append(max_entries)
+        try:
+            return real(self, rel, max_entries)
+        except kb_fs.KbFsError as exc:
+            raised.append(exc.reason)
+            raise
+
+    monkeypatch.setattr(kb_fs.Root, "list_dir", spy)
+    rejected(target, "limits", tmp_path, limits=Limits(max_entries=5))
+    assert calls == [5] and raised == ["too-many-entries"]  # the root was never listed in full
+    calls.clear()
+    rejected(target, "tree-extra", tmp_path)  # within the default bound the old result is unchanged
+    assert calls == [Limits().max_entries]
+
+
 def test_an_extra_file_is_rejected(tmp_path):
     target = plain(tmp_path)
     (target / "extra.txt").write_bytes(b"x")
@@ -748,10 +771,10 @@ def test_a_directory_that_cannot_be_listed_is_rejected(tmp_path, monkeypatch):
     target = plain(tmp_path)
     real = kb_fs.Root.list_dir
 
-    def fail_in_facts(self, rel=""):
+    def fail_in_facts(self, rel="", max_entries=None):
         if rel == "facts":
             raise kb_fs.KbFsError("list-failed")
-        return real(self, rel)
+        return real(self, rel, max_entries)
 
     monkeypatch.setattr(kb_fs.Root, "list_dir", fail_in_facts)
     rejected(target, "tree-unlistable", tmp_path)

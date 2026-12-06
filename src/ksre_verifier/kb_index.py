@@ -68,7 +68,7 @@ _EMPTY: Final = Hits(0, 0, 0, ())
 
 
 def _fields(record: KbRecord) -> list[str]:
-    return [record.title, *record.conditions, record.text]
+    return [record.title, *record.conditions, record.text if record.full_text is None else record.full_text]
 
 
 def query_symbols(query: str) -> tuple[str, ...]:

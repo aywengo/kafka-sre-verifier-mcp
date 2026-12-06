@@ -403,10 +403,14 @@ def _check_tree(fs: kb_fs.Root, paths: set[str], limits: Limits) -> None:
     counted = 0
     while pending:
         current = pending.pop()
+        code = ""
         try:
-            entries = fs.list_dir(current)
-        except kb_fs.KbFsError:
-            raise _reject("tree-unlistable") from None
+            # The remaining budget bounds the listing itself: a huge directory is never read into memory.
+            entries = fs.list_dir(current, limits.max_entries - counted)
+        except kb_fs.KbFsError as exc:
+            code = "limits" if exc.reason == "too-many-entries" else "tree-unlistable"
+        if code:
+            raise _reject(code)
         subdirectories = []
         for entry in entries:
             counted += 1
@@ -569,6 +573,7 @@ def frame_record(frame: Mapping[str, Any], path: str) -> KbRecord:
         title=frame["title"],
         text=claim[:MAX_TEXT],
         text_truncated=len(claim) > MAX_TEXT,
+        full_text=claim if len(claim) > MAX_TEXT else None,
         source=RecordSource(
             path=path,
             lines=None,

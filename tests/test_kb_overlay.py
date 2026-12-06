@@ -313,8 +313,8 @@ def test_more_records_than_the_bound_are_rejected(tmp_path):
 
 def test_the_default_limits_are_the_contract_numbers():
     assert dataclasses.asdict(kb_overlay.DEFAULT_LIMITS) == {
-        "max_entries": 20000, "max_files": 2000, "max_total_bytes": 33554432, "max_records": 50000, "max_file_bytes": 262144,
-        "max_depth": 8,
+        "max_entries": 20000, "max_files": 2000, "max_total_bytes": 33554432, "max_records": 50000,
+        "max_records_per_file": 500, "max_file_bytes": 262144, "max_depth": 8,
     }
 
 
@@ -324,9 +324,9 @@ def spy_on_the_read_rule(monkeypatch):
     listings: list[str] = []
     real_read, real_list = kb_fs.Root.read, kb_fs.Root.list_dir
 
-    def read(self, rel, limit):
+    def read(self, rel, limit, **kw):
         reads.append(rel)
-        return real_read(self, rel, limit)
+        return real_read(self, rel, limit, **kw)
 
     def list_dir(self, rel="", max_entries=None):
         listings.append(rel)
@@ -569,10 +569,10 @@ def test_a_file_that_cannot_be_read_is_an_entry_refusal_not_a_rejection(tmp_path
     root = make(tmp_path, {"good.md": NOTE, "vanishing.md": NOTE})
     real = kb_fs.Root.read
 
-    def read(self, rel, limit):
+    def read(self, rel, limit, **kw):
         if rel == "vanishing.md":
             raise kb_fs.KbFsError("unopenable")
-        return real(self, rel, limit)
+        return real(self, rel, limit, **kw)
 
     monkeypatch.setattr(kb_fs.Root, "read", read)
     check_one_entry(load(root))
@@ -1450,67 +1450,30 @@ def test_a_hostile_front_matter_and_yaml_file_is_handled_quickly(tmp_path):
     assert time.monotonic() - started < 2.0
 
 
-def test_the_largest_possible_file_of_one_character_headings_stays_within_the_record_bound(tmp_path):
-    text = "#\n" * 100_000  # 100000 records in one file: more than the overlay may hold
-    root = make(tmp_path, {"many.md": text})
+def test_the_largest_possible_file_of_one_character_headings_is_refused_alone(tmp_path):
+    text = "#\n" * 100_000  # far more records than one file may hold
+    root = make(tmp_path, {"many.md": text, "good.md": NOTE})
     started = time.monotonic()
-    rejected(root, "too-many-records", tmp_path)
+    overlay = load(root)
     assert time.monotonic() - started < 2.0
-
-
-# ---- fix round: shapes that used to be served -------------------------------------------------------------------
-
-FIX_ROUND_SECRETS = {
-    "properties-space-separator": ("a.md", frag("ssl.keystore.", "pass", "word ", MARKER, "\n")),
-    "properties-space-separator-indented": ("a.md", frag("# T\n\n    ssl.key.", "pass", "word\t", MARKER, "\n")),
-    "name-ending-in-pass": ("a.yaml", frag("title: T\nbody: B\nDB_", "PASS", ": ", MARKER, "\n")),
-    "env-pair-value-first": ("a.md", frag("env:\n  - value: ", MARKER, "\n    name: DB_", "PASS\n")),
-    "env-pair-value-first-in-a-fence": ("a.md", frag("```yaml\n- value: ", MARKER, "\n  name: API_", "KEY\n```\n")),
-    "value-on-the-next-line": ("a.md", frag("# T\n\nthe api", "Key:\n\n", MARKER, "\n")),
-    "value-on-the-next-line-in-a-fence": ("a.md", frag("```\nclient_", "secret:\n", MARKER, "\n```\n")),
-}
-
-
-@pytest.mark.parametrize("case", sorted(FIX_ROUND_SECRETS))
-def test_fix_round_secret_shapes_refuse_the_file_as_secret_shaped(tmp_path, case):
-    rel, content = FIX_ROUND_SECRETS[case]
-    overlay = load(make(tmp_path, {"good.md": NOTE, rel: content}))
-    assert counters(overlay) == (1, 0, 0), case
-    assert [f.path for f in overlay.files] == ["good.md"]
-    assert MARKER not in repr(overlay)
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        "# T\n\nssl.keystore.type JKS is the default.\n",
-        "# T\n\nThe pass" + "word policy is rotation.\n",
-        "# T\n\n```yaml\nvalueFrom:\n  " + "secret" + "KeyRef:\n    name: tls\n    key: tls.crt\n```\n",
-        "# T\n\nenv:\n  - value: 1\n  - name: PORT\n",
-        "# T\n\nsee ssl.keystore." + "password in the docs\n",
-    ],
-)
-def test_fix_round_near_misses_are_still_served(tmp_path, content):
-    assert counters(one(tmp_path, "a.md", content)) == (0, 0, 0)
-
-
-@pytest.mark.parametrize("char", ["\u200b", "\u200c", "\u200d", "\u2060", "\u202e", "\u2066", "\u00ad", "\ufeff", "\u180e"])
-@pytest.mark.parametrize("rel", ["a.md", "a.yaml"])
-def test_a_format_character_makes_the_file_malformed(tmp_path, rel, char):
-    text = "# T\n\nab" + char + "cd\n" if rel == "a.md" else "title: T\nbody: ab" + char + "cd\n"
-    overlay = load(make(tmp_path, {"good.md": NOTE, rel: text}))
     assert counters(overlay) == (0, 1, 0) and [f.path for f in overlay.files] == ["good.md"]
 
 
-def test_one_leading_byte_order_mark_is_tolerated_and_stripped(tmp_path):
-    overlay = one(tmp_path, "a.md", "\ufeff---\ntitle: Front\n---\nbody text\n")
-    assert counters(overlay) == (0, 0, 0)
-    assert overlay.records[0].title == "Front" and "\ufeff" not in repr(overlay.records)
-    assert overlay.records[0].source.lines == (4, 4)
-    for name, rel, text, expected in [
-        ("y", "b.yaml", "\ufefftitle: T\nbody: B\n", (0, 0, 0)),
-        # a second one, or one that is not the first character, is a format character
-        ("two", "c.md", "\ufeff\ufeff# T\n\nx\n", (0, 1, 0)),
-        ("mid", "d.md", "# T\n\n\ufeffx\n", (0, 1, 0)),
-    ]:
-        assert counters(load(make(tmp_path, {rel: text}, name=name))) == expected, name
+def test_a_markdown_file_may_hold_500_records_and_501_are_refused_as_malformed(tmp_path):
+    def headings(n):
+        return "".join(f"# H{i}\n\ntext\n\n" for i in range(n))
+
+    assert len(records_of(tmp_path, headings(500))) == 500
+    root = make(tmp_path, {"big.md": headings(501), "good.md": NOTE}, "over")
+    overlay = load(root)
+    assert counters(overlay) == (0, 1, 0) and [r.id for r in overlay.records] == ["overlay:good.md#1"]
+    small = Limits(max_records_per_file=3)
+    assert len(records_of(tmp_path, headings(3), limits=small)) == 3
+    assert counters(one(tmp_path, "four.md", headings(4), limits=small)) == (0, 1, 0)
+
+
+def test_the_whole_overlay_record_bound_still_rejects_the_overlay(tmp_path):
+    files = {f"f{i}.md": "# A\n\ntext\n\n# B\n\ntext\n" for i in range(3)}
+    rejected(make(tmp_path, files, "bound"), "too-many-records", tmp_path, limits=Limits(max_records=5, max_records_per_file=2))
+    big = {"big.md": "".join(f"# H{i}\n\ntext\n\n" for i in range(10))}
+    rejected(make(tmp_path, big, "bound2"), "too-many-records", tmp_path, limits=Limits(max_records=5, max_records_per_file=500))

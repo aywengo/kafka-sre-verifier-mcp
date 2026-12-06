@@ -82,6 +82,7 @@ class Limits:
     max_files: int = 2000
     max_total_bytes: int = 33554432
     max_records: int = 50000
+    max_records_per_file: int = 500  # a Markdown file with more records is refused as malformed
     max_file_bytes: int = 262144
     max_depth: int = 8  # a directory deeper than this many levels below the root is refused
 
@@ -420,6 +421,7 @@ class _Context:
     collectors: frozenset[str]
     symptoms: frozenset[str]
     budget: int  # records that the overlay may still take
+    file_cap: int = 500  # records that one Markdown file may hold
 
 
 def _check_budget(count: int, ctx: _Context) -> None:
@@ -468,7 +470,9 @@ def _markdown(path: str, text: str, ctx: _Context) -> list[KbRecord]:
                     symptoms=meta.symptoms,
                 )
             )
-            _check_budget(len(records), ctx)
+            if len(records) > ctx.file_cap:
+                raise _malformed()  # one file does not reject the whole overlay: it is refused, the rest loads
+    _check_budget(len(records), ctx)
     return records
 
 
@@ -606,13 +610,19 @@ class _Walk:
         code = ""
         data = b""
         try:
-            data = self.fs.read(path, self.limits.max_file_bytes)
+            data = self.fs.read(path, self.limits.max_file_bytes, single_link=True)
         except kb_fs.KbFsError as error:
             code = error.reason
         if code:
-            self.entry += 1  # vanished, replaced by a link, unreadable: the entry is refused
+            self.entry += 1  # vanished, replaced by a link, linked twice, unreadable: the entry is refused
             return
-        ctx = _Context(self.collectors, self.symptoms, self.limits.max_records - self.record_count)
+        # The listed size is a first bound; the bytes actually read are counted as well (a file that grew).
+        self.bytes += max(0, len(data) - entry.st_size)
+        if self.bytes > self.limits.max_total_bytes:
+            raise OverlayRejected("too-many-bytes")
+        ctx = _Context(
+            self.collectors, self.symptoms, self.limits.max_records - self.record_count, self.limits.max_records_per_file
+        )
         kind = ""
         records: list[KbRecord] = []
         try:

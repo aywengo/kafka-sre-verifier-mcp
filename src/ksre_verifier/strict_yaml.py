@@ -52,16 +52,17 @@ class _Loader(yaml.SafeLoader):
             self._construct_depth -= 1
 
     def construct_mapping(self, node, deep=False):  # type: ignore[override]
-        seen: list[str] = []
+        seen: set[str] = set()
         for key_node, _value_node in node.value:
             if key_node.tag == "tag:yaml.org,2002:merge":
                 if not self.allow_anchors:
                     raise yaml.YAMLError("merge keys are not accepted")
                 continue
             key = self.construct_object(key_node, deep=True)
+            # A non-string key is refused first, so only hashable strings reach the membership test.
             if not isinstance(key, str) or key in seen:
                 raise yaml.YAMLError("duplicate or non-string mapping key")
-            seen.append(key)
+            seen.add(key)
         return super().construct_mapping(node, deep)
 
 

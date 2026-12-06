@@ -80,3 +80,14 @@ def test_the_overlay_mode_keeps_the_other_rules():
 
 def test_the_text_of_an_anchor_is_data_not_a_trigger():
     assert load_strict("a: 'x &b y'\nc: \"*d\"\nf: x&y\n", allow_anchors=False) == {"a": "x &b y", "c": "*d", "f": "x&y"}
+
+
+def test_a_mapping_with_many_unique_keys_parses_in_linear_time():
+    text = "".join(f"k{i}: {i}\n" for i in range(40000))
+    started = time.monotonic()
+    loaded = load_strict(text, allow_list=False, allow_anchors=True)
+    assert time.monotonic() - started < 2.5  # a list scan per key needs over 3 s here
+    assert loaded is not None and len(loaded) == 40000
+    # a duplicate at the very end is still found, and a non-string key is still refused
+    assert load_strict(text + "k0: 1\n", allow_list=False, allow_anchors=True) is None
+    assert load_strict("1: a\n", allow_list=False, allow_anchors=True) is None

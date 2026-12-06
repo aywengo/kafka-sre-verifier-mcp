@@ -1227,3 +1227,52 @@ def test_determinism_of_the_revised_order(v_both):
     for query in ("what happens when the in-sync replica set shrinks below min.insync.replicas", "retention of log segments"):
         first = canonical_json(call(v_both, env.TOOL_LOOKUP_KB, query=query, limit=6))
         assert canonical_json(call(v_both, env.TOOL_LOOKUP_KB, query=query, limit=6)) == first
+
+
+# ---- the index sees the whole text, the response is cut ------------------------------------------------------------
+
+
+def test_a_symbol_after_the_cut_is_indexed_but_the_served_text_is_cut(tmp_path):
+    import dataclasses as dc
+
+    from kb_support import DEFAULT_CONFIG_KEYS, DEFAULT_FRAMES, Frame, Spec, build_bundle
+
+    probe = "zeta.probe.setting"
+    claim = "word " * 450 + "The setting " + probe + " matters here."
+    assert claim.index(probe) > 2000
+    spec = dc.replace(
+        Spec(),
+        frames=DEFAULT_FRAMES + (Frame("synth-kafka-0100", "fact", "kafka", "A long frame", claim),),
+        config_keys=DEFAULT_CONFIG_KEYS + (probe,),
+    )
+    target = tmp_path / "bundle"
+    build_bundle(target, spec)
+    verifier = Verifier(kb=KnowledgeBase.from_paths(target, None))
+
+    found = call(verifier, env.TOOL_LOOKUP_KB, query="what does " + probe + " do")
+    assert found["result"]["verdict"] == "pass"
+    record = found["details"]["records"][0]
+    assert record["id"] == "synth-kafka-0100" and record["match"] == "exact-symbol"
+    assert record["text_truncated"] is True and len(record["text"]) == 2000 and probe not in record["text"]
+
+    frames = call(verifier, env.TOOL_LOOKUP_FACT_FRAMES, config_key=probe)
+    assert [r["id"] for r in frames["details"]["records"]] == ["synth-kafka-0100"]
+    assert frames["details"]["records"][0]["text_truncated"] is True
+
+
+def test_the_document_length_uses_the_full_text():
+    def record(text, full):
+        return KbRecord("a", "public-pinned", "fact", None, None, (), (), "T", text[:2000], len(text) > 2000,
+                        RecordSource("p", None, ()), full_text=full)
+
+    long_text = "alpha " * 600
+    other = KbRecord("b", "public-pinned", "fact", None, None, (), (), "T", "alpha beta", False, RecordSource("p", None, ()))
+    whole = Index.build([], [record(long_text, long_text), other])
+    cut = Index.build([], [record(long_text, None), other])
+    # Both documents hold "alpha" 600 times only in the whole index; the longer document gets the smaller weight
+    # per occurrence, so the term weights of the first record differ and a symbol past the cut is a posting.
+    assert whole._postings["alpha"][1][0] != cut._postings["alpha"][1][0]
+    tail = KbRecord("c", "public-pinned", "fact", None, None, (), (), "T", ("w " * 1100)[:2000], True,
+                    RecordSource("p", None, ()), full_text=("w " * 1100) + "late.symbol.name")
+    assert "late.symbol.name" in Index.build([], [tail])._symbols
+    assert "late.symbol.name" not in Index.build([], [dataclasses.replace(tail, full_text=None)])._symbols
