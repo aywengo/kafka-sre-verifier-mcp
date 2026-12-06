@@ -502,6 +502,27 @@ def test_a_bad_bundle_version_is_rejected(tmp_path, version):
     rejected(variant(tmp_path, "late", edit("bundle_version", value=version)), "manifest-version", tmp_path)
 
 
+def test_a_bundle_version_longer_than_64_characters_is_rejected(tmp_path):
+    longest = "1.0.0-" + "a" * 58
+    assert len(longest) == 64
+    assert load_bundle(variant(tmp_path, "late", edit("bundle_version", value=longest)), COLLECTORS).bundle_version == longest
+    rejected(variant(tmp_path, "late", edit("bundle_version", value=longest + "a"), name="long"), "manifest-version", tmp_path)
+
+
+@pytest.mark.parametrize("version", ["4.3.2", "1.3.1", "v3.6.1", "v1.37.2", "0.1.0", "a" * 32, "1.0+build-5"])
+def test_real_upstream_versions_are_accepted(tmp_path, version):
+    target = variant(tmp_path, "late", edit("upstream", "argocd", "version", value=version))
+    assert load_bundle(target, COLLECTORS).name
+
+
+@pytest.mark.parametrize(
+    "version", ["a" * 33, "-1.0", ".1", "1.0\n", "1 0", "1.0/x", "v1;rm", "\u0661.0", "4.3.2\u00e9", "1.0 ", "http://x"],
+)
+def test_an_unbounded_or_odd_upstream_version_is_rejected(tmp_path, version):
+    # argocd is used by no frame, so only the shape rule can fail.
+    rejected(variant(tmp_path, "late", edit("upstream", "argocd", "version", value=version)), "manifest-upstream", tmp_path)
+
+
 @pytest.mark.parametrize("version", ["0.0.1", "1.2.3-rc.1", "1.2.3+build.5", "10.20.30-alpha-1+x.y", "1\u0661.0.0"])
 def test_semantic_versions_are_accepted(tmp_path, version):
     assert load_bundle(variant(tmp_path, "late", edit("bundle_version", value=version)), COLLECTORS).bundle_version == version
@@ -511,6 +532,12 @@ def test_semantic_versions_are_accepted(tmp_path, version):
 @pytest.mark.parametrize("value", [[], "x", None, 3])
 def test_the_object_fields_must_be_objects(tmp_path, field, value):
     rejected(variant(tmp_path, "late", edit(field, value=value)), "manifest-fields", tmp_path)
+
+
+@pytest.mark.parametrize("version", ["a" * 33, "1 0", "v1;x", "1.0\n"])
+def test_an_extra_upstream_entry_with_a_bad_version_is_rejected_too(tmp_path, version):
+    target = variant(tmp_path, "late", edit("upstream", "zookeeper", value={"version": version, "repo": "r", "commit": "c"}))
+    rejected(target, "manifest-upstream", tmp_path)
 
 
 @pytest.mark.parametrize("component", ["kafka", "strimzi", "argocd", "kubernetes"])
@@ -872,6 +899,15 @@ def test_the_config_catalogue_must_hold_at_least_one_key(tmp_path, content):
 def test_the_config_catalogue_may_hold_entries_without_a_key_next_to_keys(tmp_path):
     target = variant(tmp_path, "files", catalogue_with(b'{"entries": [{"name": "x"}, {"key": "log.retention.ms"}, {"key": 7}]}'))
     rejected(target, "index-mismatch", tmp_path)  # the index of the default frames names more keys
+
+
+@pytest.mark.parametrize("role", ["schema_slice", "upstream_notice"])
+def test_the_config_catalogue_must_carry_the_catalogue_role(tmp_path, role):
+    def mutate(manifest):
+        artifact(manifest, CONFIG_PATH)["role"] = role
+
+    target = variant(tmp_path, "late", mutate, spec=kb.mirror_spec())  # a second catalogue keeps the role count right
+    rejected(target, "catalogue-config", tmp_path)
 
 
 def test_a_bundle_without_the_config_catalogue_is_rejected(tmp_path):

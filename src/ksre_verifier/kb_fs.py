@@ -30,6 +30,7 @@ REASONS: Final = frozenset(
         "too-large",  # more than ``limit`` bytes
         "read-failed",  # the read failed
         "list-failed",  # the directory cannot be listed
+        "too-many-entries",  # the directory holds more entries than the caller's bound
     }
 )
 
@@ -187,8 +188,11 @@ class Root:
             raise KbFsError(code)
         return data
 
-    def list_dir(self, rel: str = "") -> tuple[Entry, ...]:
+    def list_dir(self, rel: str = "", max_entries: int | None = None) -> tuple[Entry, ...]:
         """The entries of the directory ``rel`` (``""`` is the root), sorted by name.
+
+        With ``max_entries`` set, reading stops as soon as one entry more than that has been seen and
+        ``KbFsError('too-many-entries')`` is raised: a huge directory is never listed into memory.
 
         Entries are classified with ``lstat`` semantics: a symlink is reported as ``SYMLINK`` whatever
         it points at, and is never followed. Nothing in the directory is opened.
@@ -201,6 +205,9 @@ class Root:
             fd = self._walk_to_directory(parts)
             with os.scandir(fd) as scan:
                 for item in scan:
+                    if max_entries is not None and len(entries) >= max_entries:
+                        code = "too-many-entries"
+                        break
                     info = item.stat(follow_symlinks=False)
                     mode = info.st_mode
                     if stat.S_ISLNK(mode):

@@ -277,3 +277,48 @@ def test_the_hard_timeout_fires_on_a_blocking_open(tmp_path):
     with pytest.raises(TimeoutError):
         with hard_timeout(0.5):
             os.close(os.open(pipe, os.O_RDONLY))
+
+
+def test_list_dir_stops_at_the_entry_bound(tmp_path):
+    root = tmp_path / "big"
+    root.mkdir()
+    for index in range(6):
+        (root / f"f{index}").write_bytes(b"x")
+    with kb_fs.open_root(root) as fs:
+        assert len(fs.list_dir("", 6)) == 6  # exactly the bound is fine
+        assert len(fs.list_dir("")) == 6  # no bound, as before
+        error = reason_of(fs.list_dir, "", 5)
+    assert error.reason == "too-many-entries"
+    assert_clean(error, tmp_path)
+
+
+def test_list_dir_reads_no_more_than_one_entry_past_the_bound(tmp_path, monkeypatch):
+    root = make_tree(tmp_path)
+    seen = []
+    real = kb_fs.os.scandir
+
+    class Counting:
+        def __init__(self, scan):
+            self.scan = scan
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return self.scan.__exit__(*exc_info)
+
+        def __iter__(self):
+            for item in self.scan:
+                seen.append(item.name)
+                yield item
+
+    monkeypatch.setattr(kb_fs.os, "scandir", lambda fd: Counting(real(fd)))
+    monkeypatch.setattr(kb_fs.os, "supports_fd", os.supports_fd | {kb_fs.os.scandir})
+    with kb_fs.open_root(root) as fs:
+        total = len(fs.list_dir(""))
+    seen.clear()
+    assert total == 3
+    with kb_fs.open_root(root) as fs:
+        error = reason_of(fs.list_dir, "", 1)
+    assert error.reason == "too-many-entries"
+    assert len(seen) == 2

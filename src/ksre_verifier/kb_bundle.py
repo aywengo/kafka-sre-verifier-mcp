@@ -153,6 +153,9 @@ _SEMVER = re.compile(
     r"(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
     r"(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?"
 )
+# A version string that reaches a response: a short token, never free text.
+_UPSTREAM_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,31}")
+MAX_BUNDLE_VERSION = 64
 _TOKEN = re.compile(r"[\w.\-]+")
 _FRAMES_NAME = re.compile(r"facts/fact_frames\.([a-z0-9]+)\.jsonl")
 
@@ -230,7 +233,7 @@ def check_manifest_fields(manifest: Mapping[str, Any]) -> None:
     if not isinstance(name, str) or _NAME.fullmatch(name) is None:
         raise _reject("manifest-name")
     version = manifest["bundle_version"]
-    if not isinstance(version, str) or _SEMVER.fullmatch(version) is None:
+    if not isinstance(version, str) or len(version) > MAX_BUNDLE_VERSION or _SEMVER.fullmatch(version) is None:
         raise _reject("manifest-version")
     for field in ("inputs", "upstream", "ontology", "extra_sources"):
         if not isinstance(manifest[field], dict):
@@ -240,6 +243,11 @@ def check_manifest_fields(manifest: Mapping[str, Any]) -> None:
         item = upstream.get(component)
         if not isinstance(item, dict) or not all(_non_empty_str(item.get(key)) for key in ("version", "repo", "commit")):
             raise _reject("manifest-upstream")
+    for item in upstream.values():  # every upstream entry that names a version, not only the four components
+        if isinstance(item, dict) and "version" in item:
+            version_text = item["version"]
+            if not isinstance(version_text, str) or _UPSTREAM_VERSION.fullmatch(version_text) is None:
+                raise _reject("manifest-upstream")
     counts = manifest["counts"]
     if not isinstance(counts, dict) or not all(_is_count(value) for value in counts.values()):
         raise _reject("manifest-counts")
@@ -291,7 +299,7 @@ def check_manifest_shape(manifest: Mapping[str, Any]) -> None:
     for role in ("catalogue", "schema_slice", "upstream_notice"):
         if not roles.get(role):
             raise _reject("shape-count")
-    if CONFIG_PATH not in {entry["path"] for entry in manifest["artifacts"]}:
+    if CONFIG_PATH not in roles.get("catalogue", []):
         raise _reject("catalogue-config")
 
 
