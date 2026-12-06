@@ -1294,6 +1294,14 @@ def test_a_control_character_refuses_the_frame(tmp_path, field, char):
     assert bundle.refused == kb_bundle.RefusedCounts(1, 0, 0)
 
 
+@pytest.mark.parametrize("char", ["\u200b", "\u200d", "\u202e", "\u00ad", "\ufeff"])
+@pytest.mark.parametrize("field", ["claim", "title", "condition", "kind"])
+def test_a_format_character_refuses_the_frame_as_secret_shaped(tmp_path, field, char):
+    frame = Frame(**{"id": "synth-kafka-0100", "kind": "fact", "component": "kafka", "title": "T", "claim": "C", **SECRET_FIELDS[field]("x" + char + "y")})
+    bundle = load_bundle(plain(tmp_path, with_frames(frame)), COLLECTORS)
+    assert bundle.refused == kb_bundle.RefusedCounts(1, 0, 0)
+
+
 def test_line_feed_and_tab_are_allowed_in_frame_text(tmp_path):
     frame = Frame("synth-kafka-0100", "fact", "kafka", "T", "First line.\nSecond\tline.", "Cond\nition")
     bundle = load_bundle(plain(tmp_path, with_frames(frame)), COLLECTORS)

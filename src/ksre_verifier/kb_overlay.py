@@ -27,7 +27,7 @@ from typing import Any, Final, Iterable
 
 from . import kb_fs, secret_scan
 from .kb_records import COMPONENTS, PROVENANCE_OVERLAY, KbRecord, RecordSource, is_servable
-from .kb_secrets import has_control_character, is_secret_shaped, normalise_newlines, overlay_sensitive_name, secret_rule
+from .kb_secrets import BOM, has_control_character, is_secret_shaped, normalise_newlines, overlay_sensitive_name, secret_rule
 from .strict_yaml import load_strict
 
 #: The closed set of whole-overlay rejection codes.
@@ -523,6 +523,8 @@ def _parse_file(path: str, data: bytes, ctx: _Context) -> list[KbRecord]:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise _malformed() from None
+    if text.startswith(BOM):
+        text = text[1:]  # one leading byte order mark is tolerated and stripped; any other format character is not
     text = normalise_newlines(text)
     if secret_rule(text) is not None:
         raise _Refuse(_SECRET)

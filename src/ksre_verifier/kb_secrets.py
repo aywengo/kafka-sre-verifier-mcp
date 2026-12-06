@@ -16,6 +16,7 @@ at most the 100 characters of a name. A 200 kB line is scanned in well under a s
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from . import secret_scan
 
@@ -45,6 +46,14 @@ _TOKEN_VALUE = re.compile(r"""['"`,]*[^\s'"`,]""")
 # prefix is ``\s*`` then an optional ``-`` group, so a long run of blanks is tried once per start (linear).
 _ENV_NAME = re.compile(r"""^\s*(?:-\s*)?name\s*:\s*["']?([A-Za-z0-9_.-]{1,100})["']?\s*$""")
 _ENV_VALUE = re.compile(r"""^\s*value\s*:\s*\S""")
+# The reverse order inside one list item: ``value: <something>`` (it may start the item with a dash), then a
+# ``name: <sensitive name>`` line of the same item, so with no dash of its own.
+_ENV_VALUE_ANY = re.compile(r"""^\s*(?:-\s*)?value\s*:\s*\S""")
+_ENV_NAME_SAME_ITEM = re.compile(r"""^\s*name\s*:\s*["']?([A-Za-z0-9_.-]{1,100})["']?\s*$""")
+# Java properties with a space separator: a dotted name at the start of the line, whitespace, a value.
+_PROPERTY = re.compile(r"[ \t]*([A-Za-z0-9_.-]{1,100})[ \t]+")
+# A key line of a mapping: indentation, an optional list dash, a name, optional quotes, then ``:``.
+_KEY_LINE = re.compile(r"""[ \t]*(?:-[ \t]+)?["']?[A-Za-z0-9_.-]{1,100}["']?[ \t]*:""")
 
 _PEM = re.compile(r"-----BEGIN [A-Z ]+-----")
 _PREFIXES = re.compile(
@@ -56,6 +65,7 @@ _LOWER = re.compile(r"[a-z]")
 _DIGIT = re.compile(r"[0-9]")
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+BOM = "\ufeff"
 
 
 def overlay_sensitive_name(name: str) -> bool:
@@ -63,12 +73,21 @@ def overlay_sensitive_name(name: str) -> bool:
     if secret_scan.sensitive_key(name):
         return True
     norm = secret_scan.normalise_key(name)
-    return norm in _EXTRA_EQUALS or any(part in norm for part in _EXTRA_CONTAINS)
+    return norm in _EXTRA_EQUALS or norm.endswith("pass") or any(part in norm for part in _EXTRA_CONTAINS)
 
 
 def has_control_character(text: str) -> bool:
-    """True when ``text`` holds a control character other than line feed and tab (C0, DEL and C1)."""
-    return _CONTROL.search(text) is not None
+    """True when ``text`` holds a control character other than line feed and tab, or a format character.
+
+    Control characters are C0, DEL and C1. Format characters are those of Unicode category ``Cf`` (zero-width
+    space and joiners, bidirectional controls, the soft hyphen, the byte order mark): they hide a name or a
+    value from a reader and from the rules. A caller that tolerates one leading byte order mark strips it first.
+    """
+    if _CONTROL.search(text) is not None:
+        return True
+    if text.isascii():
+        return False
+    return any(unicodedata.category(char) == "Cf" for char in text)
 
 
 def normalise_newlines(text: str) -> str:
@@ -81,6 +100,22 @@ def _assignment(line: str) -> bool:
         if overlay_sensitive_name(match.group(1)) and _VALUE_CHAR.search(line, match.end()) is not None:
             return True
     return False
+
+
+def _empty_assignment(line: str) -> bool:
+    """A sensitive name and a separator with nothing but whitespace, quotes, backticks and commas after it."""
+    for match in _ASSIGN.finditer(line):
+        if overlay_sensitive_name(match.group(1)) and _VALUE_CHAR.search(line, match.end()) is None:
+            return True
+    return False
+
+
+def _property(line: str) -> bool:
+    """A Java-properties line with a space separator: a dotted sensitive name, whitespace, a value."""
+    match = _PROPERTY.match(line)
+    if match is None or "." not in match.group(1) or not overlay_sensitive_name(match.group(1)):
+        return False
+    return _VALUE_CHAR.search(line, match.end()) is not None
 
 
 def _table_row(line: str) -> bool:
@@ -120,6 +155,33 @@ def _value_shape(text: str) -> bool:
     return False
 
 
+def _line_rule(text: str, *, string_rules: bool) -> str | None:
+    """The per-line rules of 3.2: the string rules (when asked), the assignment forms and the multi-line pairs."""
+    pending_name = False  # the previous non-blank line was ``name: <sensitive name>``
+    pending_value = False  # the previous non-blank line was ``value: <something>``
+    pending_empty = False  # the previous non-blank line was a sensitive name and a separator with no value
+    for line in text.split("\n"):
+        if line.strip():
+            if pending_name and _ENV_VALUE.match(line):
+                return RULE_ENV_PAIR
+            if pending_value and _ENV_NAME_SAME_ITEM.match(line) and _env_name(line):
+                return RULE_ENV_PAIR
+            if pending_empty and _KEY_LINE.match(line) is None:
+                return RULE_ASSIGNMENT
+            pending_name = _env_name(line)
+            pending_value = _ENV_VALUE_ANY.match(line) is not None
+            pending_empty = _empty_assignment(line)
+        if string_rules and secret_scan.string_rule(line):
+            return RULE_STRING
+        if _assignment(line) or _property(line):
+            return RULE_ASSIGNMENT
+        if _table_row(line):
+            return RULE_TABLE_ROW
+        if _flag(line):
+            return RULE_FLAG
+    return None
+
+
 def secret_rule(text: str) -> str | None:
     """Name of the first secret rule that ``text`` matches, else ``None``. Rules 1, 3 and 4 of 3.2."""
     text = normalise_newlines(text)
@@ -127,21 +189,20 @@ def secret_rule(text: str) -> str | None:
         return RULE_STRING
     if _value_shape(text):
         return RULE_VALUE_SHAPE
-    pending = False  # the previous non-blank line was ``name: <sensitive name>``
-    for line in text.split("\n"):
-        if line.strip():
-            if pending and _ENV_VALUE.match(line):
-                return RULE_ENV_PAIR
-            pending = _env_name(line)
-        if secret_scan.string_rule(line):
-            return RULE_STRING
-        if _assignment(line):
-            return RULE_ASSIGNMENT
-        if _table_row(line):
-            return RULE_TABLE_ROW
-        if _flag(line):
-            return RULE_FLAG
-    return None
+    return _line_rule(text, string_rules=True)
+
+
+def assignment_or_shape_rule(text: str) -> str | None:
+    """Rules 3 and 4 of 3.2 without any ``secret_scan.string_rule`` pass (used on text that does not parse).
+
+    The request secret scan applies this to the raw text of a ``manifest_yaml`` that is not valid strict
+    YAML, where the embedded-manifest string rule must stay off (it would fire on a multi-document stream or
+    a duplicate-key document that only names a Secret kind next to the word ``metadata``).
+    """
+    text = normalise_newlines(text)
+    if _value_shape(text):
+        return RULE_VALUE_SHAPE
+    return _line_rule(text, string_rules=False)
 
 
 def is_secret_shaped(text: str) -> bool:

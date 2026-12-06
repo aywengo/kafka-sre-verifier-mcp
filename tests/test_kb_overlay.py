@@ -672,6 +672,7 @@ SECRET_CASES = {
     "rule-2-sensitive-key-with-value-on-the-next-line": ("a.md", frag("---\ntitle: T\napi", "Key:\n  ", MARKER, "\n---\ntext\n")),
     "rule-2-sensitive-key-under-an-unknown-key": ("a.md", frag("---\ntitle: T\nextra:\n  client", "Secret:\n    ", MARKER, "\n---\ntext\n")),
     "rule-2-extra-sensitive-key-under-an-unknown-key": ("a.md", frag("---\ntitle: T\nextra:\n  key", "Data:\n    ", MARKER, "\n---\ntext\n")),
+    "rule-2-sensitive-complex-key": ("a.md", frag("---\ntitle: T\n? api", "Key\n: ", MARKER, "\n---\ntext\n")),
     "rule-2-env-var-pair-in-front-matter": ("a.md", frag("---\ntitle: T\nenv:\n  - name: DB_PASS", "WORD\n    value: ", MARKER, "\n---\ntext\n")),
     "rule-2-env-var-pair-in-a-yaml-file": ("a.yaml", frag("title: T\nbody: B\n", "env:\n  - name: API_TO", "KEN\n    value: ", MARKER, "\n")),
     "rule-2-env-var-pair-with-an-extra-name": ("a.md", frag("---\ntitle: T\nenv:\n  - name: CLIENT_SEC", "RET\n    value: ", MARKER, "\n---\ntext\n")),
@@ -712,8 +713,24 @@ def test_the_env_var_pair_cases_are_caught_by_the_text_env_pair_rule(case):
     assert secret_rule(SECRET_CASES[case][1]) == RULE_ENV_PAIR
 
 
+# A sensitive name with nothing after it and a value on a later line is a text rule (contract 12.5, rule 3).
+NEXT_LINE_CASES = sorted(c for c in SECRET_CASES if c in {
+    "rule-2-sensitive-key-with-value-on-the-next-line",
+    "rule-2-sensitive-key-under-an-unknown-key",
+    "rule-2-extra-sensitive-key-under-an-unknown-key",
+})
+
+
+@pytest.mark.parametrize("case", NEXT_LINE_CASES)
+def test_the_next_line_value_cases_are_caught_by_the_text_assignment_rule(case):
+    from ksre_verifier.kb_secrets import RULE_ASSIGNMENT, secret_rule
+
+    assert secret_rule(SECRET_CASES[case][1]) == RULE_ASSIGNMENT
+
+
 @pytest.mark.parametrize(
-    "case", sorted(c for c in SECRET_CASES if c.startswith(("rule-2", "escape")) and c not in ENV_PAIR_CASES)
+    "case",
+    sorted(c for c in SECRET_CASES if c.startswith(("rule-2", "escape")) and c not in ENV_PAIR_CASES and c not in NEXT_LINE_CASES),
 )
 def test_the_rule_2_cases_are_invisible_to_the_text_rules(case):
     """These files are caught only because the parsed document (or the parsed strings) is scanned."""
@@ -1439,3 +1456,61 @@ def test_the_largest_possible_file_of_one_character_headings_stays_within_the_re
     started = time.monotonic()
     rejected(root, "too-many-records", tmp_path)
     assert time.monotonic() - started < 2.0
+
+
+# ---- fix round: shapes that used to be served -------------------------------------------------------------------
+
+FIX_ROUND_SECRETS = {
+    "properties-space-separator": ("a.md", frag("ssl.keystore.", "pass", "word ", MARKER, "\n")),
+    "properties-space-separator-indented": ("a.md", frag("# T\n\n    ssl.key.", "pass", "word\t", MARKER, "\n")),
+    "name-ending-in-pass": ("a.yaml", frag("title: T\nbody: B\nDB_", "PASS", ": ", MARKER, "\n")),
+    "env-pair-value-first": ("a.md", frag("env:\n  - value: ", MARKER, "\n    name: DB_", "PASS\n")),
+    "env-pair-value-first-in-a-fence": ("a.md", frag("```yaml\n- value: ", MARKER, "\n  name: API_", "KEY\n```\n")),
+    "value-on-the-next-line": ("a.md", frag("# T\n\nthe api", "Key:\n\n", MARKER, "\n")),
+    "value-on-the-next-line-in-a-fence": ("a.md", frag("```\nclient_", "secret:\n", MARKER, "\n```\n")),
+}
+
+
+@pytest.mark.parametrize("case", sorted(FIX_ROUND_SECRETS))
+def test_fix_round_secret_shapes_refuse_the_file_as_secret_shaped(tmp_path, case):
+    rel, content = FIX_ROUND_SECRETS[case]
+    overlay = load(make(tmp_path, {"good.md": NOTE, rel: content}))
+    assert counters(overlay) == (1, 0, 0), case
+    assert [f.path for f in overlay.files] == ["good.md"]
+    assert MARKER not in repr(overlay)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "# T\n\nssl.keystore.type JKS is the default.\n",
+        "# T\n\nThe pass" + "word policy is rotation.\n",
+        "# T\n\n```yaml\nvalueFrom:\n  " + "secret" + "KeyRef:\n    name: tls\n    key: tls.crt\n```\n",
+        "# T\n\nenv:\n  - value: 1\n  - name: PORT\n",
+        "# T\n\nsee ssl.keystore." + "password in the docs\n",
+    ],
+)
+def test_fix_round_near_misses_are_still_served(tmp_path, content):
+    assert counters(one(tmp_path, "a.md", content)) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("char", ["\u200b", "\u200c", "\u200d", "\u2060", "\u202e", "\u2066", "\u00ad", "\ufeff", "\u180e"])
+@pytest.mark.parametrize("rel", ["a.md", "a.yaml"])
+def test_a_format_character_makes_the_file_malformed(tmp_path, rel, char):
+    text = "# T\n\nab" + char + "cd\n" if rel == "a.md" else "title: T\nbody: ab" + char + "cd\n"
+    overlay = load(make(tmp_path, {"good.md": NOTE, rel: text}))
+    assert counters(overlay) == (0, 1, 0) and [f.path for f in overlay.files] == ["good.md"]
+
+
+def test_one_leading_byte_order_mark_is_tolerated_and_stripped(tmp_path):
+    overlay = one(tmp_path, "a.md", "\ufeff---\ntitle: Front\n---\nbody text\n")
+    assert counters(overlay) == (0, 0, 0)
+    assert overlay.records[0].title == "Front" and "\ufeff" not in repr(overlay.records)
+    assert overlay.records[0].source.lines == (4, 4)
+    for name, rel, text, expected in [
+        ("y", "b.yaml", "\ufefftitle: T\nbody: B\n", (0, 0, 0)),
+        # a second one, or one that is not the first character, is a format character
+        ("two", "c.md", "\ufeff\ufeff# T\n\nx\n", (0, 1, 0)),
+        ("mid", "d.md", "# T\n\n\ufeffx\n", (0, 1, 0)),
+    ]:
+        assert counters(load(make(tmp_path, {rel: text}, name=name))) == expected, name

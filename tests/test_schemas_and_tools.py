@@ -168,3 +168,11 @@ def test_envelopes_contain_only_static_text():
     a["action"]["id"] = b["action"]["id"] = "ksre:action/does-not-exist"
     ea, eb = Verifier().evaluate("check_action", a), Verifier().evaluate("check_action", b)
     assert ea == eb
+
+
+def test_lookup_descriptions_state_the_overlay_precedence_exactly():
+    by_name = {t["name"]: t["description"].lower() for t in Verifier().tools()}
+    kb = by_name["lookup_kb"]
+    assert "overlay notes before public frames" not in kb
+    assert "relevance decides" in kb and "wins a tie" in kb
+    assert "same exact name" in kb

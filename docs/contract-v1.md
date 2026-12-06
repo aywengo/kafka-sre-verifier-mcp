@@ -1512,7 +1512,7 @@ reason that applies, and never rejects the bundle:
 | Counter | The frame is refused when |
 |---|---|
 | `unknown_collector` | `required_collector` is not `null` and is not a collector id of the pinned ontology |
-| `secret_shaped` | its `id`, `kind`, `title`, `claim`, `condition` or any string of `sources` is secret-shaped by the text rules of 12.5 (rules 1, 3 and 4), or holds a control character other than line feed and tab |
+| `secret_shaped` | its `id`, `kind`, `title`, `claim`, `condition` or any string of `sources` is secret-shaped by the text rules of 12.5 (rules 1, 3 and 4), or holds a control character other than line feed and tab or a Unicode format character (category `Cf`) |
 | `unservable` | the record built from it does not validate against the output subschema of a record (3.2): a length, the `repo` pattern of an upstream source, the relative path rule, or more than 16 sources |
 
 The counters are `details.kb.bundle.refused` and, summed, `kb_frames_refused` in the `kb-loaded`
@@ -1581,10 +1581,14 @@ no title, no path and no digest line. A file is refused in this order:
 
 1. If the relative path is secret-shaped by the rules below, it is counted in `secret_shaped` without
    being read.
-2. The bytes must be valid UTF-8. CRLF and a lone CR are then normalised to LF.
+2. The bytes must be valid UTF-8. One leading U+FEFF (a byte order mark) is tolerated and removed.
+   CRLF and a lone CR are then normalised to LF.
 3. If the text is secret-bearing by rules 1, 3 or 4 (below), `secret_shaped`.
 4. The text must hold no control character other than line feed and tab (NUL, the other C0
-   characters, DEL and the C1 characters are control characters), or `malformed`.
+   characters, DEL and the C1 characters are control characters) and no Unicode format character
+   (category `Cf`: zero-width space and joiners, bidirectional controls, the soft hyphen, a byte order
+   mark that is not the first character), or `malformed`. A bundle frame string that holds either is
+   refused as `secret_shaped` (12.2), by the same predicate.
 5. The document is parsed. A document that does not parse is `malformed`. Rule 2 (below) is applied
    to the parsed document, and a hit is `secret_shaped`. Then the metadata and the record structure
    must be valid, or `malformed`.
@@ -1606,12 +1610,20 @@ a document is parsed (a YAML file; Markdown front matter).
 3. The assignment rule, applied to every line: a name of 1 to 100 characters from letters, digits,
    `_`, `.` and `-` (optionally quoted, and not preceded by such a character), then optional
    whitespace and `:` or `=`, where the name is overlay-sensitive and something other than
-   whitespace, quotes, backticks or commas follows on the same line. Also a hit: a Markdown table
+   whitespace, quotes, backticks or commas follows on the same line. Also a hit: the same name and
+   separator with nothing after them on the line, when the next non-blank line exists and is not a
+   key line (optional indentation, an optional `- `, a name of letters, digits, `_`, `.` and `-`,
+   optional quotes, then `:`), so that a nested mapping such as a `secretKeyRef:` block with `name:`
+   and `key:` children is served and a value on its own line is refused; a Java-properties line, that
+   is a line that starts (after optional whitespace) with an overlay-sensitive name that contains a
+   `.`, then whitespace and a non-empty value (`<name> <value>`); a Markdown table
    row with a cell that is an overlay-sensitive name followed by a non-empty cell; the flag forms
    `--<name> <value>` and `--<name>=<value>` with an overlay-sensitive `<name>`; and the Kubernetes
    environment variable pair written as text, a line `name: <overlay-sensitive name>` (a list dash
-   and quotes allowed) followed by the next non-blank line `value: <something>`, so a pair inside a
-   Markdown code fence is found.
+   and quotes allowed) followed by the next non-blank line `value: <something>`, and the same pair
+   in the other order within one list item (a line `value: <something>`, which may start the item with
+   a dash, then the next non-blank line `name: <overlay-sensitive name>` without a dash of its own), so
+   a pair inside a Markdown code fence is found.
 4. Value shapes anywhere in the text: any `-----BEGIN [A-Z ]+-----` line; `AKIA` or `ASIA` followed
    by 16 upper-case letters or digits; `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` followed by 20 or
    more letters or digits; `github_pat_`; `glpat-`; `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-` or `xoxs-`;
@@ -1619,9 +1631,14 @@ a document is parsed (a YAML file; Markdown front matter).
    from `A-Z a-z 0-9 + / _ -` that holds at least one upper-case letter, one lower-case letter and
    one digit (so a ruler of dashes or a long lower-case hex string is not a hit).
 
+The Java-properties and next-line forms fail closed on prose: a sentence that starts with a dotted
+sensitive name (`ssl.keystore.password is the password of the key store`), or a line that ends in a
+sensitive name and a colon and is followed by a paragraph, refuses the file. That is accepted.
+
 An overlay-sensitive name is a name that the request scan's sensitive-key rule matches (4.1), or
 whose normalised form (lower-case, whitespace, `-`, `_`, `.` and `:` removed) contains `secret`,
-`keydata`, `userinfo`, `connectionstring` or `sastoken`, or equals `sig` or `signature`. There is
+`keydata`, `userinfo`, `connectionstring` or `sastoken`, or equals `sig` or `signature`, or ends in `pass` (so `DB_PASS`, and also `bypass`, which is a false
+positive that is accepted). There is
 no rule keyed on the text of a test marker: the rules match shapes.
 
 **Record format.** Strict YAML everywhere: one document, unique string keys, a nesting bound, no
@@ -1683,9 +1700,11 @@ deterministic scan cannot catch:
 - a short secret with no recognisable shape;
 - a name written with look-alike Unicode characters;
 - a key body that has lost its header and is shorter than the 100-character run threshold;
-- a value on a later line than its name in Markdown text (the inline password form and the
-  Kubernetes environment variable pair are the exceptions);
-- a secret under a name that the overlay-sensitive rule does not list.
+- a secret under a name that the overlay-sensitive rule does not list;
+- a value that sits on a later line than its name and itself looks like a key line (it holds a
+  colon after a name-shaped first word);
+- a secret embedded in a file or directory name that has no secret shape: the name is served inside
+  the record `id` and `source.path`.
 
 A file that the scan refuses is a refusal of that file, not a repair of it.
 
