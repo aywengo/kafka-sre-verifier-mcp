@@ -27,10 +27,11 @@ A verification call is the same set the metrics count (contract 8.3):
 
 - HTTP: every call answered by `Verifier.evaluate` (the `request` log event, a `POST` to an unknown route included) and every
   decoded-body limit rejection (contract 2.3, the `rejected` event of a body that decoded to an object and broke a limit).
-- stdio: every `tools/call` that reaches the handler. The two transports write a record for the same calls with one exception:
-  over HTTP a body whose `Content-Length` exceeds 262144 bytes is rejected unread (there is no decoded body, so no audit record,
-  and it is counted as a transport rejection), while over stdio the same oversize arguments reach the core, which evaluates
-  them and so writes a record.
+- stdio: every `tools/call` that reaches the handler. The two transports write a record for the same calls, except where they
+  decode a request differently (contract 2.3, for example duplicate keys, invalid UTF-8 and nesting of a few hundred levels) and for an
+  oversize body: over HTTP a body whose `Content-Length` exceeds 262144 bytes is rejected unread (there is no decoded body, so no
+  audit record, and it is counted as a transport rejection), while over stdio the same oversize arguments reach the core, which
+  evaluates them and so writes a record.
 
 No record is written for the other transport rejections (a bad `Host`, a wrong method, an undecodable body, a body that is
 not an object, a wrong content type, a missing or oversized `Content-Length`), for `GET /v1/tools`, or for `GET /healthz`,
@@ -108,11 +109,14 @@ That is the cost of never copying a caller string.
 - separators `,` and `:` with no whitespace;
 - non-ASCII characters kept as themselves (UTF-8 bytes), not written as `\uXXXX` escapes; the other escapes are those of Python's `json`;
 - numbers rendered as Python's `json` renders the decoded value: an integer as its digits, a float with Python's shortest `repr`,
-  so a float that came from `1.0` or `1e1` is written `1.0` and `10.0` (an integral float keeps `.0`), and `1e22` is written `1e+22`.
+  so a float that came from `1.0` or `1e1` is written `1.0` and `10.0` (an integral float keeps `.0`), and `1e22` is written `1e+22`;
+  a non-finite float is rendered with the tokens `NaN`, `Infinity` and `-Infinity` (over HTTP the limit check rejects such a
+  call, but a record is still written and its hash covers these tokens).
 
 A producer in another language reproduces the hash only if it renders numbers the same way. A serialiser that writes `10` for the
 decoded `1e1` gets a different hash for a body that holds such a number; bodies with only strings, booleans, `null` and integers
-do not depend on this. The same call has the same hash on both transports. The value is `null` when the tool is `unknown` or when
+do not depend on this. The same decoded arguments give the same hash on both transports; a request the transports decode differently (section 2.3 of
+the contract, for example a non-finite number, which stdio receives as `null`) hashes differently. The value is `null` when the tool is `unknown` or when
 there is no decoded arguments object (a `POST` to an unknown route). If hashing fails for any reason the value is `null` and
 `request_hash` is named in `withheld`. The hash is not a secret-safe digest of a low-entropy request: a caller who can guess a
 request can confirm the guess.

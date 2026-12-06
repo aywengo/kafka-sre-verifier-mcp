@@ -164,7 +164,7 @@ class HostileVerifier(Verifier):
         self.text = text
 
     def tools(self) -> list[dict[str, Any]]:
-        """The stdio SDK checks a reply against the output schema, which a closed vocabulary would refuse: drop it so the text arrives."""
+        """The MCP client session (not the server) validates a reply against the output schema, which a closed vocabulary would refuse: drop it so the text arrives."""
         return [{**d, "outputSchema": None} for d in super().tools()]
 
     def evaluate(self, tool_name: str, arguments: Any) -> dict[str, Any]:

@@ -30,6 +30,10 @@ def dotted(*labels: str) -> str:
 ZONE_ID = "fe80" + "::" + "1%" + "eth0"  # an address with a zone id
 MAPPED_ZERO = "::" + "ffff:" + dotted("0", "0", "0", "1")  # an IPv4-mapped IPv6 form
 MAPPED_LOOPBACK = "::" + "ffff:" + dotted("127", "0", "0", "1")
+LOOPBACK_ZONE = "::" + "1%" + "lo0"  # the loopback address with a zone id
+MAPPED_LONG = ":".join(["0"] * 5 + ["ffff"]) + ":" + dotted("127", "0", "0", "1")  # the long form of an IPv4-mapped IPv6 address
+ADDRESS_LITERAL = dotted("127", "0", "0", "1")
+WILDCARD_LITERAL = dotted("0", "0", "0", "0")
 
 
 def label(length: int) -> str:
@@ -46,7 +50,7 @@ def test_resolve_bind_host_accepts_literal_addresses_only(host, expected):
 
 
 @pytest.mark.parametrize("host", [
-    "gateway", "", dotted("localhost", "gateway", "example"), "::1%lo0", ZONE_ID, MAPPED_ZERO, MAPPED_LOOPBACK, "0:0:0:0:0:ffff:127.0.0.1",
+    "gateway", "", dotted("localhost", "gateway", "example"), LOOPBACK_ZONE, ZONE_ID, MAPPED_ZERO, MAPPED_LOOPBACK, MAPPED_LONG,
     "[::1]", "127.0.0.1:80", "127.0.0.1 ", "127.0.0.1\n", "LOCALHOST", None, 0, b"0.0.0.0", ["0.0.0.0"],
 ])
 def test_resolve_bind_host_rejects_everything_else(host):
@@ -63,7 +67,9 @@ def test_the_loopback_gate_is_unchanged():
 
 
 @pytest.mark.parametrize("name,valid", [
-    ("verifier", True), ("gateway", True), (dotted("gateway", "example"), True), ("a", True), ("a-b.c-d", True), ("127.0.0.1", True), ("xn--abc", True),
+    ("verifier", True), ("gateway", True), (dotted("gateway", "example"), True), ("a", True), ("a-b.c-d", True), ("xn--abc", True),
+    ("h7", True), ("7h", True), ("a.b7", True), (dotted("1a", "example-like-multi-label-ending-in-a-letter"), True),
+    (ADDRESS_LITERAL, False), (WILDCARD_LITERAL, False), ("7", False), ("12345", False), (dotted("a", "7"), False), (dotted("7", "7"), False),
     (label(63), True), (label(64), False), (".".join([label(63)] * 3 + [label(61)]), True), (".".join([label(63)] * 3 + [label(62)]), False),
     ("Verifier", False), (dotted("gateway", "EXAMPLE"), False), ("host:8080", False), ("a_b", False), ("-a", False), ("a-", False), ("a.-b", False),
     ("a-.b", False), ("a..b", False), (".a", False), ("a.", False), ("", False), (ZONE_ID, False), ("::1", False), ("[::1]", False),
@@ -134,6 +140,14 @@ def test_the_opt_in_binds_a_wildcard_and_checks_the_host_header():
         assert srv.request("POST", "/v1/check-action", b"{}", {"Content-Type": "application/json"}, host="gateway")[0] == 200
 
 
+def test_a_multi_label_allowed_host_is_accepted_with_and_without_the_bound_port():
+    name = dotted("verifier", "service", "internal")
+    with InProcessServer(Verifier(), "0.0.0.0", allow_non_loopback=True, allowed_hosts=(name,)) as srv:
+        for host in (name, f"{name}:{srv.port}"):
+            assert srv.request("GET", "/healthz", host=host)[0] == 200, host
+        assert srv.request("GET", "/healthz", host=f"{name}:{srv.port + 1}")[0] == 421
+
+
 def test_the_opt_in_without_allowed_hosts_accepts_the_loopback_names_only():
     with InProcessServer(Verifier(), "0.0.0.0", allow_non_loopback=True) as srv:
         assert srv.request("GET", "/healthz", host="localhost")[0] == 200
@@ -193,7 +207,7 @@ def test_without_the_flag_nothing_changed(tmp_path):
         assert server.stop() == 0
 
 
-@pytest.mark.parametrize("host", ["gateway", "::1%lo0", MAPPED_ZERO, "", "[::1]"])
+@pytest.mark.parametrize("host", ["gateway", LOOPBACK_ZONE, MAPPED_ZERO, "", "[::1]"])
 def test_a_host_that_is_no_literal_address_is_refused_with_the_opt_in_too(host):
     result = run_cli("--transport", "http", "--bind-non-loopback", "--host", host, "--port", "0")
     assert (result.returncode, result.stdout, result.stderr) == (2, "", NOT_LITERAL)
@@ -208,6 +222,7 @@ VALID = "gateway"
 INVALID_HOSTS = [
     "Upper", "host:8080", "under_score", "-lead", "trail-", "a..b", ".lead", "trail.", "", ZONE_ID, "::1",
     ".".join([label(63)] * 3 + [label(62)]), label(64), MARKER, MARKER.lower() + "_x", "a b",
+    ADDRESS_LITERAL, WILDCARD_LITERAL, "7", dotted("a", "7"),
 ]
 
 

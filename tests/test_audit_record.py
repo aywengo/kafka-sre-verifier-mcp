@@ -154,6 +154,15 @@ def test_the_hash_rendering_is_pinned_by_an_explicit_canonical_string():
     assert build_record(VERIFIER.evaluate("check_action", REQUESTS["check_action"]), arguments, "http")["request_hash"] == expected
 
 
+def test_non_finite_numbers_are_hashed_as_the_python_json_tokens():
+    """Over HTTP a non-finite number is decoded and hashed; stdio receives ``null`` there, so the hash differs (contract 2.3)."""
+    canonical = '{"arguments":{"a":NaN,"b":Infinity,"c":-Infinity},"tool":"check_action"}'
+    expected = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    assert request_hash("check_action", {"a": float("nan"), "b": float("inf"), "c": float("-inf")}) == expected
+    assert request_hash("check_action", {"a": None, "b": None, "c": None}) != expected
+    assert request_hash("check_action", {"a": float("nan"), "b": float("inf")}) != request_hash("check_action", {"a": None, "b": None})
+
+
 def test_the_hash_is_null_for_an_unknown_tool_or_without_arguments():
     for name, arguments in (("nope", {"a": 1}), (None, {"a": 1}), ("check_action", None)):
         envelope = VERIFIER.evaluate(name, arguments)

@@ -1440,9 +1440,10 @@ exact `Content-Length`).
 
   A verification call is a call answered by `Verifier.evaluate` (the `request` log event) or a decoded-body limit
   rejection (section 2.3, which stdio evaluates in the core). Every other `rejected` log event is a transport rejection.
-  The one case where the two transports differ is an oversize request: over HTTP a body whose `Content-Length` exceeds
-  262144 is rejected unread (413, no decoded body), so it is a transport rejection and not a verification call; over stdio
-  the same oversize arguments reach the core, which evaluates them, so that is a verification call.
+  The two transports count a verification for the same calls, except where they decode a request differently (section 2.3,
+  for example duplicate keys, invalid UTF-8 and nesting of a few hundred levels) and for an oversize request: over HTTP a body whose
+  `Content-Length` exceeds 262144 is rejected unread (413, no decoded body), so it is a transport rejection and not a
+  verification call; over stdio the same oversize arguments reach the core, which evaluates them, so that is a verification call.
   The histogram has the cumulative buckets `le` = `0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 2.5 5 10 +Inf`, `_sum` and
   `_count`; `_count` of a tool equals its verification count.
 
@@ -1465,7 +1466,7 @@ error of section 8 (exit code 2). Two options, valid with `--transport http` onl
 | Flag | Meaning |
 |---|---|
 | `--bind-non-loopback` | `--host` may be any literal IP address, including `0.0.0.0` and `::`; still no DNS name other than the literal `localhost`, no zone id and no IPv4-mapped IPv6 address. Any other value of `--host` is exit code 2 with the static line `refusing to start: the listen address must be a literal IP address`. The flag does not change the default host: without `--host` the server binds `127.0.0.1`. |
-| `--allowed-host <name>` | a `Host` name to accept besides the loopback ones; repeatable, at most 8; valid only together with `--bind-non-loopback`. A lower-case DNS name without a port: labels of `a-z`, `0-9` and inner `-`, 1 to 63 characters each, joined by dots, at most 253 characters. Anything else, a ninth value included, is a usage error (exit code 2, `usage error: see --help`); the value is never echoed or logged. |
+| `--allowed-host <name>` | a `Host` name to accept besides the loopback ones; repeatable, at most 8; valid only together with `--bind-non-loopback`. A lower-case DNS name without a port: labels of `a-z`, `0-9` and inner `-`, 1 to 63 characters each, joined by dots, at most 253 characters; the last label is not all digits, so an address literal is never an allowed host. Anything else, a ninth value included, is a usage error (exit code 2, `usage error: see --help`); the value is never echoed or logged. |
 
 `Host` is still checked textually and never resolved. With the opt-in the accepted names are `127.0.0.1`,
 `localhost`, `[::1]`, the literal bound address (not when it is a wildcard address, which is no name) and the allowed
@@ -1480,7 +1481,8 @@ around it, and the knowledge-base boundary of 12.6 applies to every caller that 
 described in section 8. On, one audit record is written to stderr for every verification call (the set of 8.3: every call
 answered by `Verifier.evaluate` and every decoded-body limit rejection; other transport rejections, `GET /v1/tools` and the
 operational `GET` routes write none; an HTTP body whose `Content-Length` exceeds 262144 is rejected unread and writes none,
-while the same oversize arguments over stdio reach the core and do write one), after the log line of the call, as one compact JSON line of a second, closed shape
+while the same oversize arguments over stdio reach the core and do write one; the two transports also differ for a request they
+decode differently, section 2.3), after the log line of the call, as one compact JSON line of a second, closed shape
 with `schema_version` and no `event` key. A record holds closed words, ids matched against pinned data, a request hash,
 versions and a timestamp, never request text (P4: the passed-through result of `evaluate_risk` is caller text and is
 re-derived, not copied). The audit path never raises and never changes an answer. The record, its checks, the redaction guard,

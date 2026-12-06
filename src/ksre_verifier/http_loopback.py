@@ -117,8 +117,8 @@ def resolve_bind_host(host: object) -> str:
 
 
 def valid_allowed_host(name: object) -> bool:
-    """A lower-case DNS name without a port: labels of ``[a-z0-9]`` and inner ``-``, 1 to 63 characters each, at most 253 in all."""
-    return isinstance(name, str) and len(name) <= 253 and _ALLOWED_HOST.fullmatch(name) is not None
+    """A lower-case DNS name without a port (labels of ``[a-z0-9]`` and inner ``-``, 1 to 63 each, at most 253 in all) whose last label is not all digits."""
+    return isinstance(name, str) and len(name) <= 253 and _ALLOWED_HOST.fullmatch(name) is not None and not name.rsplit(".", 1)[-1].isdigit()
 
 
 def _unspecified(host: str) -> bool:
