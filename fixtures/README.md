@@ -36,10 +36,13 @@ this exact file against either transport; a runner in any language needs only th
 ```
 
 - `tool` is the MCP tool name. The HTTP route is `/v1/` plus the tool name with `_` replaced by
-  `-` (`check_action` is `POST /v1/check-action`). A case whose tool is not one of the service tools
+  `-` (`check_action` is `POST /v1/check-action`). The service tools are `check_action`,
+  `plan_diagnostics`, `check_config`, `check_manifest`, `check_command`, `lookup_fact_frames` and
+  `lookup_kb`. A case whose tool is not one of the service tools
   (for example `check_everything`) expects the unknown-tool envelope, whose `tool` is `unknown`.
 - A request carries `api_version` and, for `check_action`, an optional `gate_context`
-  (`"tool-execution"` by default, or `"proposal"`). `plan_diagnostics` is always a proposal.
+  (`"tool-execution"` by default, or `"proposal"`). `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` are always proposals and
+  take no `gate_context`.
 - The envelope is `{api_version, tool, result, details, ontology, grants_write_authority}`;
   `result` is exactly one ontology verdict payload (`ksre.verdicts`, ontology 0.3.0). Every
   `expect` key below is compared with `result` unless stated otherwise.
@@ -75,9 +78,9 @@ the file is generated.
 
 ## Stable-id rule
 
-A case id (`KSV1-<group>-<number>`, group `CA`, `FC`, `SEC`, `PD`, `CC`, `MF` or `CM`) is stable
+A case id (`KSV1-<group>-<number>`, group `CA`, `FC`, `SEC`, `PD`, `CC`, `MF`, `CM`, `FF` or `KB`) is stable
 forever: never renumber, never reuse. New cases get new ids. Retired ids are never reused;
-`KSV1-FC-021` is retired. Ids are unique and match `^KSV1-(CA|FC|SEC|PD|CC|MF|CM)-[0-9]{3}$`.
+`KSV1-FC-021` is retired. Ids are unique and match `^KSV1-(CA|FC|SEC|PD|CC|MF|CM|FF|KB)-[0-9]{3}$`.
 
 ## Synthetic secret markers
 
@@ -95,8 +98,19 @@ for. `SEC` cases use only shapes that the service's rules match and scanners do 
 spaces. The unit tests assemble the other shapes at run time from fragments.
 The string rules apply to object keys as well as values: `KSV1-SEC-020` to `KSV1-SEC-022` carry a credential-shaped key with an empty value.
 
+## Knowledge-base lookup cases
+
+Groups `FF` (`lookup_fact_frames`) and `KB` (`lookup_kb`) run against a server started with no
+knowledge-base flags, as every runner starts it. They therefore pin what such a server answers: a
+valid request is a `repair` with the missing precondition `verifier:rule/kb-not-loaded` (the
+`expected_kb_manifest_sha256` check comes after it), a malformed request is `malformed-payload`, an
+unknown `api_version` fails closed, and a `lookup_kb` query holding a shell fragment (`>`, `;`, ...)
+is a `block` that is `cited`. The `SEC` cases `KSV1-SEC-029` to `KSV1-SEC-031` carry markers in a
+`lookup_kb` query and in a `lookup_fact_frames` request.
+
 ## Not in the shared suite
 
 Cases that depend on a transport or an injected evaluator are tested separately: unparsable HTTP
 bodies, duplicate keys, wrong method or content type, oversize bodies, `Host` header checks,
 malformed MCP frames, `timeout` and `malformed-reply` failure results, and an evaluator that reports `requires_approval`. The equality of `expected_bundle_digest` / `expected_ontology_version` with the pin is tested outside this file, with the pin values read at test time.
+Lookups against a loaded bundle or overlay need local directories, so they are tested in `tests/` on both transports with synthetic fixtures.
