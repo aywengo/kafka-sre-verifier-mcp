@@ -1,0 +1,481 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "lookup_fact_frames output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "tool",
+    "result",
+    "details",
+    "ontology",
+    "grants_write_authority"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "tool": {
+      "const": "lookup_fact_frames"
+    },
+    "result": {
+      "$ref": "#/$defs/verdict_payload"
+    },
+    "details": {
+      "$ref": "#/$defs/details"
+    },
+    "ontology": {
+      "$ref": "#/$defs/ontology"
+    },
+    "grants_write_authority": {
+      "const": false
+    }
+  },
+  "$defs": {
+    "ontology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "repository",
+        "version",
+        "git_commit",
+        "release_tag",
+        "bundle_digest",
+        "pin_status"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?!\\n)"
+        },
+        "git_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$(?!\\n)"
+        },
+        "release_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bundle_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
+        },
+        "pin_status": {
+          "enum": [
+            "release",
+            "unreleased-commit"
+          ]
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rank",
+        "id",
+        "provenance",
+        "kind",
+        "component",
+        "version",
+        "conditions",
+        "required_collectors",
+        "title",
+        "text",
+        "text_truncated",
+        "match",
+        "source"
+      ],
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[^\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]*$(?!\\n)"
+        },
+        "provenance": {
+          "enum": [
+            "org-overlay",
+            "public-pinned"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]*$(?!\\n)"
+        },
+        "component": {
+          "enum": [
+            "kafka",
+            "strimzi",
+            "argocd",
+            "kubernetes",
+            null
+          ]
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 32,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$(?!\\n)"
+            }
+          ]
+        },
+        "conditions": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^[^\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]*$(?!\\n)"
+          }
+        },
+        "required_collectors": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:/._-]{0,199}$(?!\\n)"
+          }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[^\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]*$(?!\\n)"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^[^\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]*$(?!\\n)"
+        },
+        "text_truncated": {
+          "type": "boolean"
+        },
+        "match": {
+          "enum": [
+            "filter",
+            "symptom-collector",
+            "exact-symbol",
+            "lexical"
+          ]
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "lines",
+            "upstream"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.{0,2}(?:/|$))[\\x20-\\x5b\\x5d-\\x7e]+$(?!\\n)"
+            },
+            "lines": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000000
+                  }
+                }
+              ]
+            },
+            "upstream": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "repo",
+                  "path",
+                  "commit"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]*$(?!\\n)"
+                  },
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300,
+                    "pattern": "^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$(?!\\n)"
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.{0,2}(?:/|$))[\\x20-\\x5b\\x5d-\\x7e]+$(?!\\n)"
+                  },
+                  "commit": {
+                    "type": "string",
+                    "minLength": 40,
+                    "maxLength": 40,
+                    "pattern": "^[0-9a-f]{40}$(?!\\n)"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "kb_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bundle",
+        "overlay"
+      ],
+      "properties": {
+        "bundle": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "bundle_version",
+                "manifest_sha256",
+                "bundle_sha256",
+                "known_release",
+                "components",
+                "frames",
+                "refused"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$(?!\\n)"
+                },
+                "bundle_version": {
+                  "type": "string",
+                  "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,99}$(?!\\n)"
+                },
+                "manifest_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$(?!\\n)"
+                },
+                "bundle_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$(?!\\n)"
+                },
+                "known_release": {
+                  "type": "boolean"
+                },
+                "components": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kafka",
+                    "strimzi"
+                  ],
+                  "properties": {
+                    "kafka": {
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,99}$(?!\\n)"
+                    },
+                    "strimzi": {
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,99}$(?!\\n)"
+                    }
+                  }
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000000
+                },
+                "refused": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "secret_shaped",
+                    "unknown_collector",
+                    "unservable"
+                  ],
+                  "properties": {
+                    "secret_shaped": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    "unknown_collector": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    "unservable": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "overlay": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "digest",
+                "files",
+                "records",
+                "refused"
+              ],
+              "properties": {
+                "digest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$(?!\\n)"
+                },
+                "files": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000000
+                },
+                "records": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000000
+                },
+                "refused": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "secret_shaped",
+                    "malformed",
+                    "entry"
+                  ],
+                  "properties": {
+                    "secret_shaped": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    "malformed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    "entry": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kb",
+        "records",
+        "total_matches",
+        "matches_by_provenance",
+        "truncated"
+      ],
+      "properties": {
+        "kb": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/kb_identity"
+            }
+          ]
+        },
+        "records": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/record"
+          }
+        },
+        "total_matches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000000
+        },
+        "matches_by_provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "org-overlay",
+            "public-pinned"
+          ],
+          "properties": {
+            "org-overlay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000
+            },
+            "public-pinned": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

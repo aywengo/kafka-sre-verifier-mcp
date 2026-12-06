@@ -64,6 +64,9 @@ MESSAGES: dict[str, str] = {
     "config-indeterminate": "The pinned configuration rule cannot be evaluated from the supplied inputs.",
     "missing-subcommand": "The command does not name a subcommand.",
     "missing-flag-value": "A flag that takes a value was given none.",
+    "kb-not-loaded": "No knowledge base is loaded in this service.",
+    "unsupported-kb-version": "The version is not one the loaded knowledge base serves for this component.",
+    "kb-no-match": "No record of the loaded knowledge base matches the request.",
 }
 
 #: Verifier rule names of the fail-closed outcomes (these use the helper's own message).
@@ -76,6 +79,7 @@ FAIL_CLOSED_RULES = (
     "unknown-kafka-version",
     "unknown-command-version",
     "unknown-manifest-schema",
+    "kb-bundle-mismatch",
 )
 
 RULE_NAMES = frozenset(MESSAGES) | frozenset(FAIL_CLOSED_RULES)

@@ -21,6 +21,8 @@ from .diagnostics import plan_diagnostics
 from .manifest_check import check_manifest, parse_manifest_yaml
 from .envelope import canonical_json, transport_failure_envelope, validate_envelope
 from .freshness import parse_timestamp
+from .kb import KnowledgeBase
+from .kb_lookup import lookup_fact_frames, lookup_kb
 from .ontology import Ontology, get_ontology
 from .ownership_stage import check_ownership
 from .pin import load_pin
@@ -48,10 +50,10 @@ def _real_clock() -> datetime:
 
 
 def gate_of_call(tool: str, arguments: Any) -> str:
-    """Gate context of a call: plan_diagnostics is always a proposal; otherwise an exact
+    """Gate context of a call: a proposal-only tool (``PROPOSAL_TOOLS``) is always a proposal; otherwise an exact
     ``gate_context: "proposal"`` in the decoded object, and ``tool-execution`` for anything else
     (a missing, invalid or undeterminable value is the strictest context, ontology rule R8)."""
-    if tool == env.TOOL_PLAN_DIAGNOSTICS:
+    if tool in env.PROPOSAL_TOOLS:
         return env.PROPOSAL
     if isinstance(arguments, dict) and arguments.get("gate_context") == env.PROPOSAL:
         return env.PROPOSAL
@@ -78,6 +80,7 @@ class Verifier:
         evaluate_action_preconditions: Callable[..., Any] | None = None,
         plan_diagnostic_investigation: Callable[..., Any] | None = None,
         ontology: Ontology | None = None,
+        kb: KnowledgeBase | None = None,
     ) -> None:
         self._clock = clock or _real_clock
         self._deadline = float(deadline_seconds)
@@ -85,6 +88,7 @@ class Verifier:
         self._evaluate = evaluate_action_preconditions or ksre_actions.evaluate_action_preconditions
         self._plan = plan_diagnostic_investigation or ksre_causal.plan_diagnostic_investigation
         self._ontology = ontology or get_ontology()
+        self._kb = kb
         load_pin()  # fail early on an invalid pin
         self._last_resort = {
             (tool, gate): env.internal_error_envelope(tool, gate)
@@ -167,6 +171,7 @@ class Verifier:
             resolve_ownership=self._resolve,
             evaluate_action_preconditions=self._evaluate,
             plan_diagnostic_investigation=self._plan,
+            kb=self._kb,
         )
 
     def _evaluate_stages(self, tool: str, arguments: object, gate: str) -> dict[str, Any]:
@@ -233,7 +238,13 @@ class Verifier:
             return check_manifest(ctx)
         if tool == env.TOOL_CHECK_COMMAND:
             return check_command(ctx)
-        return self._check_action(ctx)
+        if tool == env.TOOL_LOOKUP_FACT_FRAMES:
+            return lookup_fact_frames(ctx)
+        if tool == env.TOOL_LOOKUP_KB:
+            return lookup_kb(ctx)
+        if tool == env.TOOL_CHECK_ACTION:
+            return self._check_action(ctx)
+        raise EvaluationError
 
     @staticmethod
     def _schema_path(tool: str, args: dict[str, Any]) -> str | None | bool:
@@ -248,6 +259,8 @@ class Verifier:
             if first.validator in ("additionalProperties", "unevaluatedProperties"):
                 segments.append("*")
             return sanitize_path(tool, segments)
+        if tool in env.KB_TOOLS:
+            return False  # no evidence, no timestamps
         for index, fact in enumerate(args.get("evidence", [])):
             if parse_timestamp(fact["observed_at"]) is None:
                 return sanitize_path(tool, ["evidence", index, "observed_at"])

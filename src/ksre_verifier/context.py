@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from .ontology import Ontology
+
+if TYPE_CHECKING:
+    from .kb import KnowledgeBase
 
 
 class EvaluationError(Exception):
@@ -23,3 +26,4 @@ class Context:
     resolve_ownership: Callable[..., Any]
     evaluate_action_preconditions: Callable[..., Any]
     plan_diagnostic_investigation: Callable[..., Any]
+    kb: "KnowledgeBase | None" = None

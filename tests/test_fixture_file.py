@@ -178,6 +178,7 @@ def test_schema_and_pin_resources_are_packaged():
     package = resources.files("ksre_verifier")
     assert (package / "ontology_pin.json").is_file()
     assert (package / "data" / "catalogue_pin.json").is_file()
-    for name in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"):
+    for name in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command",
+                 "lookup_fact_frames", "lookup_kb"):
         for kind in ("input", "output"):
             assert (package / "schemas" / f"{name}.{kind}.json").is_file()

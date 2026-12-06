@@ -255,5 +255,5 @@ def test_before_decoding_the_gate_is_unknowable_and_stays_tool_execution(server)
 def test_the_closed_log_vocabulary():
     from ksre_verifier.logging_setup import EVENTS, LOG_KEYS
 
-    assert EVENTS == {"request", "rejected", "listening", "startup-error"}  # nothing emits ``stopped``, so it is not a promise
+    assert EVENTS == {"request", "rejected", "listening", "startup-error", "kb-loaded"}  # nothing emits ``stopped``, so it is not a promise
     assert "ontology_commit_verified" in LOG_KEYS

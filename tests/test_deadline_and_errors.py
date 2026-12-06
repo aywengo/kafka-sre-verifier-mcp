@@ -300,5 +300,9 @@ def test_routes():
     assert core.tool_for_route("/v1/check-config") == "check_config"
     for route in ("/v1/check_action", "/v1/", "", "/v1/check-action/", "/v1/CHECK-ACTION", MARKERS[7]):
         assert core.tool_for_route(route) is None
+    assert core.http_route_for("lookup_fact_frames") == "/v1/lookup-fact-frames"
+    assert core.http_route_for("lookup_kb") == "/v1/lookup-kb"
+    assert core.tool_for_route("/v1/lookup-fact-frames") == "lookup_fact_frames"
+    assert core.tool_for_route("/v1/lookup-kb") == "lookup_kb"
     with pytest.raises(KeyError):
-        core.http_route_for("lookup_fact_frames")
+        core.http_route_for("lookup_nothing")

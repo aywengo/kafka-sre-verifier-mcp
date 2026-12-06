@@ -42,6 +42,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=None, help=f"http only; 0 picks an ephemeral port (default {DEFAULT_PORT})")
     parser.add_argument("--deadline-ms", type=int, default=DEFAULT_DEADLINE_MS,
                         help=f"evaluation deadline, {DEADLINE_RANGE[0]}..{DEADLINE_RANGE[1]} (default {DEFAULT_DEADLINE_MS})")
+    parser.add_argument("--bundle-dir", default=None, help="a directory holding one public knowledge-base bundle (verified at startup)")
+    parser.add_argument("--overlay-dir", default=None, help="a directory of private Markdown and YAML notes (read at startup)")
     parser.add_argument("--version", action="version", version=f"kafka-sre-verifier-mcp {__version__}")
     return parser
 
@@ -50,6 +52,8 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
     args = _parser().parse_args(argv)
     lo, hi = DEADLINE_RANGE
     if not lo <= args.deadline_ms <= hi:
+        _parser().error("")
+    if args.bundle_dir == "" or args.overlay_dir == "":
         _parser().error("")
     if args.transport == "stdio":
         if args.host is not None or args.port is not None:
@@ -77,7 +81,18 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
         commit_verified = verify_installed_commit()
         from .core import Verifier
 
-        verifier = Verifier(deadline_seconds=args.deadline_ms / 1000.0)
+        kb = None
+        if args.bundle_dir is not None or args.overlay_dir is not None:
+            from .kb import KbLoadError, load_knowledge_base
+
+            try:
+                kb = load_knowledge_base(args.bundle_dir, args.overlay_dir)
+            except KbLoadError as failure:
+                log_event("startup-error", level="error", transport=args.transport, reason=failure.reason)
+                return EXIT_SELF_CHECK
+        verifier = Verifier(deadline_seconds=args.deadline_ms / 1000.0, kb=kb)
+        if kb is not None:
+            log_event("kb-loaded", **kb.log_counts())
     except Exception:
         log_event("startup-error", level="error", transport=args.transport)
         return EXIT_SELF_CHECK
