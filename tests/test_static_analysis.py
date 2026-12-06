@@ -41,6 +41,10 @@ ALLOWED_OPEN_FLAGS = {"O_RDONLY", "O_NOFOLLOW", "O_CLOEXEC", "O_NONBLOCK", "O_DI
 #: Listening-only modules, permitted solely in the HTTP transport module.
 LISTEN_ONLY_MODULES = {"http.server", "socketserver", "socket"}
 LISTEN_ONLY_FILE = "http_loopback.py"
+#: The only module that may open an outbound connection (to a loopback judge), and what it may use to do so.
+OUTBOUND_CLIENT_FILE = "judge_loopback.py"
+OUTBOUND_CLIENT_MODULES = {"socket"}
+OUTBOUND_CLIENT_ATTRIBUTES = {"connect"}
 FORBIDDEN_ATTRIBUTES = {
     "write_text", "write_bytes", "connect", "connect_ex", "create_connection", "sendto", "urlopen",
     "mkdir", "touch", "unlink", "rename", "symlink_to", "hardlink_to",
@@ -65,9 +69,19 @@ def imported_names(tree: ast.AST) -> set[str]:
 
 def is_forbidden(name: str, filename: str = "") -> bool:
     banned = FORBIDDEN_MODULES | FORBIDDEN_MODULES_EVERYWHERE
-    if filename != LISTEN_ONLY_FILE:
+    if filename not in (LISTEN_ONLY_FILE, OUTBOUND_CLIENT_FILE):
         banned = banned | LISTEN_ONLY_MODULES
+    elif filename == OUTBOUND_CLIENT_FILE:
+        # The client may use only its own allowlist; the listening modules stay banned for it.
+        banned = banned | (LISTEN_ONLY_MODULES - OUTBOUND_CLIENT_MODULES)
     return any(name == bad or name.startswith(bad + ".") for bad in banned)
+
+
+def forbidden_attributes(filename: str = "") -> set[str]:
+    """The attribute calls banned in ``filename``: the outbound client alone is exempt from its allowlist."""
+    if filename == OUTBOUND_CLIENT_FILE:
+        return FORBIDDEN_ATTRIBUTES - OUTBOUND_CLIENT_ATTRIBUTES
+    return FORBIDDEN_ATTRIBUTES
 
 
 def test_sources_exist():
@@ -89,7 +103,7 @@ def test_no_dynamic_imports_or_process_calls():
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 func = node.func
-                if isinstance(func, ast.Attribute) and func.attr in FORBIDDEN_ATTRIBUTES:
+                if isinstance(func, ast.Attribute) and func.attr in forbidden_attributes(path.name):
                     offenders.append(f"{path.name}: .{func.attr}")
                 if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and (func.value.id, func.attr) in FORBIDDEN_CALLS:
                     offenders.append(f"{path.name}: {func.value.id}.{func.attr}")
@@ -243,7 +257,7 @@ def builtin_open_offenders(tree: ast.AST) -> list[str]:
     return found
 
 
-def write_offenders(tree: ast.AST) -> list[str]:
+def write_offenders(tree: ast.AST, filename: str = "") -> list[str]:
     """Write-capable ``os`` calls (also through an alias), ``from os import <write call>``, ``getattr(os, ...)``,
     ``FileIO`` and file log handlers, and ``fdopen`` / ``.open`` in a write mode."""
     found = []
@@ -264,7 +278,7 @@ def write_offenders(tree: ast.AST) -> list[str]:
                 found.append(f"{func.value.id}.{func.attr}")
         if isinstance(func, ast.Name) and imported.get(func.id) in FORBIDDEN_OS_NAMES - {"open"}:
             found.append(f"{func.id}() from os")
-        if isinstance(func, ast.Attribute) and func.attr in FORBIDDEN_ATTRIBUTES:
+        if isinstance(func, ast.Attribute) and func.attr in forbidden_attributes(filename):
             found.append(f".{func.attr}")
         if _is_os_call(node, "fdopen", aliases):
             found.append("os.fdopen")  # no module may wrap a descriptor into a file object
@@ -306,7 +320,7 @@ def test_no_write_capable_call_in_product_code():
     offenders = []
     for path in sorted(SRC.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        offenders += [f"{path.name}: {n}" for n in write_offenders(tree)]
+        offenders += [f"{path.name}: {n}" for n in write_offenders(tree, path.name)]
     assert offenders == []
 
 
@@ -403,3 +417,62 @@ def test_network_and_tls_modules_are_banned_everywhere_and_asyncio_is_not():
     imports = ast.parse((SRC / "mcp_stdio.py").read_text(encoding="utf-8"))
     assert "asyncio" in imported_names(imports)
     assert not is_forbidden("asyncio", "mcp_stdio.py")
+
+
+def _calls(tree: ast.AST) -> set[str]:
+    """Every called attribute or plain name in ``tree``."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute):
+                found.add(func.attr)
+            elif isinstance(func, ast.Name):
+                found.add(func.id)
+    return found
+
+
+def test_the_outbound_client_allowlist_is_narrow_and_filename_aware():
+    # socket: only the two socket modules; http.client stays banned everywhere (the client is hand-written).
+    assert not is_forbidden("socket", OUTBOUND_CLIENT_FILE) and not is_forbidden("socket", LISTEN_ONLY_FILE)
+    for name in ("socket", "socketserver", "http.server"):
+        assert is_forbidden(name, "core.py") and is_forbidden(name, "mcp_stdio.py"), name
+    assert is_forbidden("socketserver", OUTBOUND_CLIENT_FILE) and is_forbidden("http.server", OUTBOUND_CLIENT_FILE)
+    assert is_forbidden("http.client", OUTBOUND_CLIENT_FILE) and is_forbidden("http.client", LISTEN_ONLY_FILE)
+    assert is_forbidden("http.client", "core.py")
+    assert OUTBOUND_CLIENT_MODULES == {"socket"}
+    for name in ("urllib", "urllib.request", "requests", "httpx", "ssl", "subprocess", "http.client", *FORBIDDEN_MODULES_EVERYWHERE):
+        assert is_forbidden(name, OUTBOUND_CLIENT_FILE), name
+    # attribute calls: exempt only in the client, and only the allowlisted ones
+    assert OUTBOUND_CLIENT_ATTRIBUTES == {"connect"}
+    assert "connect" not in forbidden_attributes(OUTBOUND_CLIENT_FILE)
+    for name in ("connect", "create_connection", "connect_ex", "sendto", "urlopen"):
+        assert name in forbidden_attributes(LISTEN_ONLY_FILE) and name in forbidden_attributes("core.py") and name in forbidden_attributes(), name
+    for name in ("create_connection", "connect_ex", "sendto", "urlopen", "write_text", "mkdir"):
+        assert name in forbidden_attributes(OUTBOUND_CLIENT_FILE), name
+    assert write_offenders(ast.parse("s.connect(a)"), OUTBOUND_CLIENT_FILE) == []
+    assert write_offenders(ast.parse("s.connect(a)"), LISTEN_ONLY_FILE) == [".connect"]
+    assert write_offenders(ast.parse("s.connect(a)"), "core.py") == [".connect"]
+    assert write_offenders(ast.parse("s.connect(a)")) == [".connect"]
+    assert write_offenders(ast.parse("socket.create_connection(a)"), OUTBOUND_CLIENT_FILE) == [".create_connection"]
+    assert write_offenders(ast.parse("s.sendto(b, a)"), OUTBOUND_CLIENT_FILE) == [".sendto"]
+    assert (SRC / OUTBOUND_CLIENT_FILE).exists()
+
+
+def test_the_outbound_client_has_no_listening_dns_or_side_channel_call():
+    tree = ast.parse((SRC / OUTBOUND_CLIENT_FILE).read_text(encoding="utf-8"))
+    banned_calls = {"bind", "listen", "accept", "getaddrinfo", "gethostbyname", "gethostbyname_ex", "create_connection", "connect_ex", "sendto", "urlopen", "print", "open"}
+    assert _calls(tree) & banned_calls == set()
+    banned_imports = {"os", "ssl", "urllib", "logging", "http", "subprocess", "posix"}
+    assert {n.split(".")[0] for n in imported_names(tree)} & banned_imports == set()
+    assert "connect" in _calls(tree) and "socket" in imported_names(tree)  # the allowlist is really used
+
+
+def test_the_listening_transport_stays_listen_only():
+    tree = ast.parse((SRC / LISTEN_ONLY_FILE).read_text(encoding="utf-8"))
+    assert not any(n == "http.client" or n.startswith("http.client.") for n in imported_names(tree))
+    assert "connect" not in _calls(tree)
+    # the detector detects
+    assert "connect" in _calls(ast.parse("import socket\nsocket.socket().connect(('x', 1))"))
+    assert "getaddrinfo" in _calls(ast.parse("socket.getaddrinfo(h, 1)"))
+
