@@ -10,7 +10,7 @@ and ``timeout_ms``) for one reply. By the ontology's rule R3 the judge may annot
 |---|---|---|---|---|
 | judge not enabled | (none) | block (tool-execution) / repair (proposal), joined with a valid input | (absent) | not-enabled |
 | not valid for the gate | not asked | block / repair (fail closed) | (absent) | deterministic-result-invalid |
-| not a pass | not asked | the input verdict, unchanged | (absent) | skipped |
+| not a pass | not asked | the input verdict, unchanged | (absent) | not-reviewed |
 | pass | pass | pass | (absent) | pass |
 | pass | warn | pass | annotate ``advisory`` | warn |
 | pass | escalate | escalate | escalate ``judge-escalation`` | escalate |
@@ -73,7 +73,7 @@ SYSTEM_PROMPT = (
 NOT_EVALUATED = "not-evaluated"
 NOT_ENABLED = "not-enabled"
 INVALID = "deterministic-result-invalid"
-SKIPPED = "skipped"
+NOT_REVIEWED = "not-reviewed"
 FAILED = "failed"
 UNVERIFIED_JUDGE = "unverified-judge"
 
@@ -82,8 +82,10 @@ UNVERIFIED_JUDGE = "unverified-judge"
 
 
 def impact_of(gate: str, proposal: dict[str, Any]) -> str:
-    """``read-only-advice`` only for a proposal-gate call whose proposal is read-only advice; everything else is high impact."""
-    if gate == env.PROPOSAL and proposal.get("kind") == READ_ONLY_ADVICE:
+    """``read-only-advice`` only for a proposal-gate call that declares ``kind`` read-only-advice and carries neither
+    ``action_id`` nor ``steps`` (the members that describe an action); everything else is high impact. ``kind`` is the
+    caller's declaration and is not checked against the text."""
+    if gate == env.PROPOSAL and proposal.get("kind") == READ_ONLY_ADVICE and "action_id" not in proposal and "steps" not in proposal:
         return READ_ONLY_ADVICE
     return HIGH_IMPACT
 
@@ -261,7 +263,7 @@ def evaluate_risk(ctx: Context) -> dict[str, Any]:
         return _finish(ctx, result, None, enabled=True, status=INVALID)
     impact = impact_of(gate, args["proposal"])
     if det["verdict"] != "pass" or det["deterministic_verdict"] != "pass":
-        return _finish(ctx, resolved, det, enabled=True, status=SKIPPED, impact=impact)
+        return _finish(ctx, resolved, det, enabled=True, status=NOT_REVIEWED, impact=impact)
 
     failure: str | None = None
     parsed: Reply | None = None

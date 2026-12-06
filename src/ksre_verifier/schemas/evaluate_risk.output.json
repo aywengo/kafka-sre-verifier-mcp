@@ -111,7 +111,7 @@
                 "not-evaluated",
                 "not-enabled",
                 "deterministic-result-invalid",
-                "skipped",
+                "not-reviewed",
                 "pass",
                 "warn",
                 "escalate",

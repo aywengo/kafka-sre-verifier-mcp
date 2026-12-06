@@ -40,6 +40,7 @@ __all__ = [
     "http_route_for",
     "tool_for_route",
     "gate_of_call",
+    "floor_envelope",
     "DEFAULT_DEADLINE_SECONDS",
 ]
 
@@ -59,6 +60,25 @@ def gate_of_call(tool: str, arguments: Any) -> str:
     if isinstance(arguments, dict) and arguments.get("gate_context") == env.PROPOSAL:
         return env.PROPOSAL
     return env.TOOL_EXECUTION
+
+
+def floor_envelope(envelope: dict[str, Any], arguments: object) -> dict[str, Any]:
+    """The block floor of ``evaluate_risk``: when the caller's ``deterministic_result`` carries the word ``block``, the
+    answer is ``block`` whichever stage chose it. Every fail-closed answer is at least ``repair``, so this makes the verdict
+    of any answer at least the verdict word the request carries. Never raises; applied to no other tool."""
+    try:
+        if not results.claims_block(arguments) or envelope["result"]["verdict"] == "block":
+            return envelope
+    except Exception:
+        return envelope
+    try:
+        raised = copy.deepcopy(envelope)
+        raised["result"] = results.raised_to_block(envelope["result"])
+        if validate_envelope(raised):
+            return raised
+    except Exception:
+        pass
+    return transport_failure_envelope("malformed-payload", env.TOOL_EVALUATE_RISK, gate_of_call(env.TOOL_EVALUATE_RISK, arguments))
 
 
 class _Call:
@@ -110,7 +130,15 @@ class Verifier:
         return tool_descriptors()
 
     def evaluate(self, tool_name: str, arguments: object) -> dict[str, Any]:
-        """Evaluate one call. Never raises; always returns a schema-valid envelope."""
+        """Evaluate one call. Never raises; always returns a schema-valid envelope.
+
+        For ``evaluate_risk`` the block floor applies to whatever answered the call (``floor_envelope``)."""
+        answer = self._answer(tool_name, arguments)
+        if isinstance(tool_name, str) and tool_name == env.TOOL_EVALUATE_RISK:
+            answer = floor_envelope(answer, arguments)
+        return answer
+
+    def _answer(self, tool_name: str, arguments: object) -> dict[str, Any]:
         tool = "unknown"
         gate = env.TOOL_EXECUTION
         try:

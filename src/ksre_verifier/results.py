@@ -8,8 +8,10 @@ fields the helpers do not set: ``rule`` and ``subject`` on each violation, ``cla
 category R4), whose verdict is read from ``ksre.verdicts.required_verdict`` and never hard-coded.
 
 Absent means absent: ``subject``, ``redirect_target`` and ``failure_mode`` are omitted, never
-``None``. Nothing here takes text from a request: ``subject`` is a sanitised schema path passed in
-by the caller, every ``message`` is static, and rules are ontology ids or ``verifier:rule/<name>``.
+``None``. Nothing here takes text from a request, with one exception: ``judged`` and ``raised_to_block`` copy the
+``deterministic_result`` of an ``evaluate_risk`` call, which is caller text that has passed the secret and shell-fragment
+checks. Everywhere else ``subject`` is a sanitised schema path passed in by the caller, every ``message`` is static, and
+rules are ontology ids or ``verifier:rule/<name>``.
 
 | outcome | built by | codes |
 |---|---|---|
@@ -23,6 +25,7 @@ by the caller, every ``message`` is static, and rules are ontology ids or ``veri
 | ``evaluate_risk``: the optional judge is not enabled | ``judge_not_enabled`` (``missing_precondition``, joined with a valid input) | missing-precondition |
 | ``evaluate_risk``: the input result is not valid for the gate | ``fail_closed`` (``deterministic-result-invalid``) | verifier-failure |
 | ``evaluate_risk``: a judge outcome on a passing input result | ``judged`` (the input plus one ``judge`` member) | none |
+| ``evaluate_risk``: the caller's ``deterministic_result`` says ``block`` and the answer was ``repair`` | ``raised_to_block`` (only the two verdict words change) | unchanged |
 """
 
 from __future__ import annotations
@@ -224,7 +227,34 @@ def judge_not_enabled(gate: Any, deterministic_result: Any = None) -> dict[str, 
     if deterministic_result is None:
         return missing
     combined = verdicts.combine_results(deterministic_result, missing, bundle_digest=pinned_digest())
-    return combined if self_check(combined) else missing
+    # ``combine_results`` answers its own fail-closed payload when it cannot join; that payload has no ``judge-not-enabled`` violation.
+    if self_check(combined) and any(v.get("rule") == RULE_PREFIX + "judge-not-enabled" for v in combined["violations"]):
+        return combined
+    return raised_to_block(missing) if deterministic_result.get("verdict") == "block" else missing
+
+
+def claims_block(arguments: Any) -> bool:
+    """True when ``arguments`` is an object whose ``deterministic_result`` is an object whose ``verdict`` or
+    ``deterministic_verdict`` is exactly the string ``block``. Never raises; valid or not, the word is the caller's claim."""
+    try:
+        claimed = arguments.get("deterministic_result") if isinstance(arguments, dict) else None
+        if not isinstance(claimed, dict):
+            return False
+        return any(type(claimed.get(name)) is str and claimed.get(name) == "block" for name in ("verdict", "deterministic_verdict"))
+    except Exception:
+        return False
+
+
+def raised_to_block(result: dict[str, Any]) -> dict[str, Any]:
+    """``result`` with ``deterministic_verdict`` and ``verdict`` set to ``block``; every other member is untouched.
+
+    The ontology allows a verdict stricter than a violation code or a failure mode requires (R9, failure-mode R5), so a
+    ``repair`` payload raised this way, a quarantined proposal failure included, still passes ``check_payload``.
+    """
+    payload = copy.deepcopy(result)
+    payload["deterministic_verdict"] = "block"
+    payload["verdict"] = "block"
+    return payload
 
 
 def judged(deterministic_result: dict[str, Any], action: str, note: str) -> dict[str, Any]:

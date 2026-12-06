@@ -26,7 +26,7 @@ def test_the_output_schema_lists_the_same_rubric_and_status_words():
     item = judge["properties"]["advisory"]["oneOf"][1]["properties"]["checklist"]["items"]["properties"]
     assert tuple(item["id"]["enum"]) == RUBRIC and tuple(item["status"]["enum"]) == risk_judge.CHECKLIST_STATUSES
     assert judge["properties"]["status"]["enum"] == [
-        "not-evaluated", "not-enabled", "deterministic-result-invalid", "skipped", "pass", "warn", "escalate", "failed", "unverified-judge",
+        "not-evaluated", "not-enabled", "deterministic-result-invalid", "not-reviewed", "pass", "warn", "escalate", "failed", "unverified-judge",
     ]
     assert set(judge["required"]) == set(judge["properties"]) == {
         "enabled", "status", "called", "impact", "verdict", "failure", "fail_safe", "requires_human_confirmation", "advisory",

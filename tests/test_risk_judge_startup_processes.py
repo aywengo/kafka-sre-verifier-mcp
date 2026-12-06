@@ -58,14 +58,14 @@ def test_the_range_limits_start_and_stop_cleanly_on_both_transports(timeout, tmp
         server = HttpServer(tmp_path, "http", cli_command(*transport("http"), *flags))
         try:
             status, _, raw = server.post_json("/v1/evaluate-risk", request(det_result("block", "tool-execution")))
-            assert status == 200 and b'"skipped"' in raw
+            assert status == 200 and b'"not-reviewed"' in raw
         finally:
             assert server.stop() == 0
         stdio = RawStdio(tmp_path, "stdio", cli_command(*transport("stdio"), *flags))
         try:
             stdio.initialize()
             reply = stdio.call("evaluate_risk", request(det_result("block", "tool-execution")))
-            assert reply["result"]["structuredContent"]["details"]["judge"]["status"] == "skipped"
+            assert reply["result"]["structuredContent"]["details"]["judge"]["status"] == "not-reviewed"
         finally:
             assert stdio.finish() == 0
         assert fake.request_count == 0  # starting opens no connection

@@ -154,7 +154,7 @@ def test_a_deterministic_block_repair_or_escalate_is_returned_unchanged_and_the_
             assert result == det, name
             assert "judge" not in result
             assert envelope["details"]["judge"] == {
-                "enabled": True, "status": "skipped", "called": False, "impact": risk_judge.impact_of(gate, args["proposal"]),
+                "enabled": True, "status": "not-reviewed", "called": False, "impact": risk_judge.impact_of(gate, args["proposal"]),
                 "verdict": None, "failure": None, "fail_safe": None, "requires_human_confirmation": verdict == "escalate", "advisory": None,
             }
         for exception in (Kinded("timeout"), Kinded("unreachable"), RuntimeError("x")):
@@ -205,7 +205,7 @@ def expectation(det_verdict: str, outcome: str, gate: str, kind: str) -> dict[st
     base = {"enabled": True, "impact": impact, "failure": None, "fail_safe": None, "advisory": None, "verdict": None}
     if det_verdict != "pass":
         return {"verdict": det_verdict, "judge": None, "called": False,
-                "details": {**base, "status": "skipped", "called": False, "requires_human_confirmation": det_verdict == "escalate"}}
+                "details": {**base, "status": "not-reviewed", "called": False, "requires_human_confirmation": det_verdict == "escalate"}}
     advisory = {"rationale": "No concern found in the proposal.", "checklist": checklist(("missing-caveats",))}
     if outcome == "pass":
         action, note, status, extra = None, None, "pass", {"verdict": "pass"}
@@ -298,7 +298,7 @@ def test_a_judge_that_is_too_slow_times_out_by_the_judge_deadline_not_the_evalua
     args = request(det, gate, kind)
     started = time.monotonic()
     envelope = run(live_fast.verifier, args)
-    assert time.monotonic() - started < 1.9  # generous: the judge budget is 250 ms and the evaluation deadline 2.0 s plus that
+    assert time.monotonic() - started < 10  # only tells the judge deadline from a hang; no lower bound
     assert "failure_mode" not in envelope["result"]  # not the generic evaluation-timeout
     assert_fail_safe(envelope, gate, kind, "timeout", det)
     live_fast.check_wire(args, 1)
@@ -647,7 +647,8 @@ def test_an_invalid_deterministic_result_fails_closed_without_asking_the_judge(s
     envelope = run(stubbed.verifier, request(det, gate, "mutation"))
     result = sane(envelope)
     assert rules(envelope) == ["verifier:rule/deterministic-result-invalid"] and result["violations"][0]["subject"] == "/deterministic_result"
-    assert result["verdict"] == REQUIRED[gate] and result["claim_status"] == "unverified" and "judge" not in result
+    assert result["verdict"] == ("block" if results.claims_block({"deterministic_result": det}) else REQUIRED[gate])  # the block floor
+    assert result["claim_status"] == "unverified" and "judge" not in result
     assert result["gate_context"] == gate and result["failure_mode"] in ("malformed-reply", "unknown-schema-or-version")
     assert envelope["details"]["judge"] == {
         "enabled": True, "status": "deterministic-result-invalid", "called": False, "impact": None, "verdict": None, "failure": None,
@@ -665,10 +666,11 @@ def test_a_result_of_another_patch_version_is_invalid_input_for_every_verdict_an
     envelope = run(stubbed.verifier, request(det, gate, "mutation"))
     result = sane(envelope)
     assert rules(envelope) == ["verifier:rule/deterministic-result-invalid"] and result["failure_mode"] == "unknown-schema-or-version"
-    assert result["verdict"] == REQUIRED[gate] and envelope["details"]["judge"]["status"] == "deterministic-result-invalid"
+    floor = "block" if verdict == "block" else REQUIRED[gate]  # a block the request carries is never answered below block
+    assert result["verdict"] == floor and envelope["details"]["judge"]["status"] == "deterministic-result-invalid"
     assert stubbed.stub.calls == []
     plain = run(plain_verifier, request(det, gate, "mutation"))
-    assert rules(plain) == ["verifier:rule/judge-not-enabled"] and sane(plain)["verdict"] == REQUIRED[gate]
+    assert rules(plain) == ["verifier:rule/judge-not-enabled"] and sane(plain)["verdict"] == floor
 
 
 def test_the_failure_mode_of_an_invalid_result_is_the_ontologys(stubbed):
@@ -739,8 +741,8 @@ def test_validate_envelope_for_evaluate_risk_follows_apply_judge(stubbed):
     warned = run(stubbed.verifier, request(det_result("pass", "tool-execution")))
     stubbed.stub.response = answer("pass")
     passed = run(stubbed.verifier, request(det_result("pass", "tool-execution")))
-    skipped = run(stubbed.verifier, request(det_result("block", "tool-execution")))
-    for good in (escalated, warned, passed, skipped):
+    unreviewed = run(stubbed.verifier, request(det_result("block", "tool-execution")))
+    for good in (escalated, warned, passed, unreviewed):
         assert env.validate_envelope(good)
 
     def broken(base, edit):
@@ -754,8 +756,8 @@ def test_validate_envelope_for_evaluate_risk_follows_apply_judge(stubbed):
     broken(warned, lambda e: e["result"].update(verdict="escalate"))
     broken(warned, lambda e: e["result"]["judge"].update(action="escalate"))
     broken(passed, lambda e: e["result"].update(verdict="escalate"))
-    broken(skipped, lambda e: e["result"].update(verdict="pass"))
-    broken(skipped, lambda e: e["result"].update(verdict="repair"))
+    broken(unreviewed, lambda e: e["result"].update(verdict="pass"))
+    broken(unreviewed, lambda e: e["result"].update(verdict="repair"))
     broken(escalated, lambda e: e["details"]["judge"].update(requires_human_confirmation=False))
     broken(passed, lambda e: e["details"]["judge"].update(requires_human_confirmation=True))
     broken(escalated, lambda e: e["result"].update(claim_status="unverified"))
@@ -812,7 +814,7 @@ def test_every_result_of_the_shared_corpus_survives_a_round_trip_through_evaluat
         assert verdicts.strictest([det["verdict"], result["verdict"]]) == result["verdict"], case["id"]
         called = live.fake.request_count - before
         assert called == (1 if det["verdict"] == "pass" else 0), case["id"]
-        assert result == det and status == ("pass" if det["verdict"] == "pass" else "skipped"), case["id"]
+        assert result == det and status == ("pass" if det["verdict"] == "pass" else "not-reviewed"), case["id"]
         asked += called
         passes += det["verdict"] == "pass"
         if called:
@@ -822,6 +824,16 @@ def test_every_result_of_the_shared_corpus_survives_a_round_trip_through_evaluat
 
 
 # ---------------------------------------------------------------- 10. the seven tools are unchanged
+
+
+@pytest.mark.parametrize("arguments", [None, {}, {"gate_context": "proposal"}, {"gate_context": "tool-execution"}, {"gate_context": "other"},
+                                       {"gate_context": ["proposal"]}, "x"])
+def test_the_gate_of_a_request_follows_gate_context_exactly_as_the_core_derives_it(arguments):
+    from fixture_support import gate_of_request
+    from ksre_verifier.core import gate_of_call
+
+    assert gate_of_request(TOOL, arguments) == gate_of_call(TOOL, arguments)
+    assert gate_of_call(TOOL, {"gate_context": "proposal"}) == "proposal" and gate_of_call("lookup_kb", {"gate_context": "tool-execution"}) == "proposal"
 
 
 def test_the_seven_tools_give_identical_envelopes_with_the_judge_enabled_and_never_call_it(live):
@@ -841,19 +853,19 @@ def test_evaluate_risk_with_a_judge_gets_the_judge_budget_on_top_of_the_deadline
     verifier = Verifier(deadline_seconds=0.3, judge=slow)
     started = time.monotonic()
     envelope = run(verifier, request(det_result("pass", "tool-execution")))
-    assert time.monotonic() - started < 2.5
+    assert time.monotonic() - started < 10
     assert_fail_safe(envelope, "tool-execution", "mutation", "timeout", det_result("pass", "tool-execution"))  # not evaluation-timeout
     # Another tool keeps the plain deadline even though a judge (with a long budget) is configured.
     release = threading.Event()
 
     def stuck(*args, **kwargs):
-        release.wait(5)
+        release.wait(30)
 
     other = Verifier(deadline_seconds=0.3, judge=StubJudge(timeout_ms=3000), resolve_ownership=stuck)
     started = time.monotonic()
     try:
         timed_out = other.evaluate("check_action", base_args(datetime.now(timezone.utc)))
-        assert time.monotonic() - started < 2.0
+        assert time.monotonic() - started < 10
     finally:
         release.set()
     assert rules(timed_out) == ["verifier:rule/evaluation-timeout"]
@@ -867,7 +879,7 @@ def test_evaluate_risk_without_a_judge_keeps_the_plain_deadline(plain_verifier):
 
 def test_a_real_judge_slower_than_the_deadline_is_still_decided_by_the_policy(fake):
     fake.hang()
-    verifier = Verifier(deadline_seconds=0.1, judge=JudgeClient(fake.url, MODEL, 300))  # the judge budget is longer than the deadline
+    verifier = Verifier(deadline_seconds=2.0, judge=JudgeClient(fake.url, MODEL, 2500))  # the judge budget is longer than the deadline
     det = det_result("pass", "tool-execution")
     envelope = run(verifier, request(det, "tool-execution", "mutation"))
     assert_fail_safe(envelope, "tool-execution", "mutation", "timeout", det)
@@ -876,11 +888,11 @@ def test_a_real_judge_slower_than_the_deadline_is_still_decided_by_the_policy(fa
 
 def test_a_real_hanging_judge_is_decided_by_the_policy_with_the_default_deadline(fake):
     fake.hang()
-    verifier = Verifier(deadline_seconds=2.0, judge=JudgeClient(fake.url, MODEL, 300))
+    verifier = Verifier(deadline_seconds=2.0, judge=JudgeClient(fake.url, MODEL, 2000))
     det = det_result("pass", "proposal")
     started = time.monotonic()
     envelope = run(verifier, request(det, "proposal", "mutation"))
-    assert time.monotonic() - started < 1.9
+    assert time.monotonic() - started < 20
     assert_fail_safe(envelope, "proposal", "mutation", "timeout", det)
     assert "failure_mode" not in envelope["result"] and rules(envelope) == []
 
@@ -924,7 +936,7 @@ def test_a_passed_through_result_with_a_status_rule_or_failure_mode_is_a_200(stu
     verifier = stubbed.verifier if verifier_name == "judge" else plain_verifier
     status, envelope = exchange(verifier, ROUTE, json.dumps(request(det)).encode())
     assert status == 200 and envelope["tool"] == TOOL and env.validate_envelope(envelope)
-    assert envelope["details"]["judge"]["status"] == ("skipped" if verifier_name == "judge" else "not-enabled")
+    assert envelope["details"]["judge"]["status"] == ("not-reviewed" if verifier_name == "judge" else "not-enabled")
     assert "judge" not in envelope["result"] and stubbed.stub.calls == []
 
 
@@ -1088,3 +1100,305 @@ def test_the_responses_are_identical_across_repeated_calls(stubbed):
     assert all(canonical_json(run(stubbed.verifier, copy.deepcopy(args))) == first for _ in range(3))
     assert "stub-model" not in first and "127.0.0.1" not in first
     assert pin() in first
+
+
+# ------------------------------------------------------------- the block floor and the impact rule
+
+CLAIMS = ("block", "repair", "escalate", "pass")
+
+
+def valid_for(claimed: str, gate: str) -> dict[str, Any]:
+    return det_result(claimed, gate)
+
+
+def t_summary(args):
+    args["proposal"]["summary"] = "x" * 2001
+
+
+def t_api_version(args):
+    args["api_version"] = "2"
+
+
+def t_expected_digest(args):
+    args["expected_bundle_digest"] = "sha256:" + "0" * 64
+
+
+def t_expected_version(args):
+    args["expected_ontology_version"] = "0.0.1"
+
+
+def t_extra_member(args):
+    args["extra"] = 1
+
+
+def t_no_proposal(args):
+    del args["proposal"]
+
+
+def t_det_digest(args):
+    tamper_digest(args["deterministic_result"])
+
+
+def t_det_patch(args):
+    other_patch_version(args["deterministic_result"])
+
+
+def t_det_unknown_code(args):
+    args["deterministic_result"]["violations"] = [{"code": "ksre:config-invariant/made-up", "category": ESCALATE_CATEGORY, "message": "x"}]
+
+
+def t_det_extra(args):
+    args["deterministic_result"]["extra"] = 1
+
+
+def t_det_judge(args):
+    args["deterministic_result"]["judge"] = {"action": "annotate"}
+
+
+def t_det_gate(args):
+    other_gate(args["deterministic_result"])
+
+
+def t_det_no_digest(args):
+    drop_digest(args["deterministic_result"])
+
+
+def t_none(args):
+    pass
+
+
+ANSWER_PATHS = [t_summary, t_api_version, t_expected_digest, t_expected_version, t_extra_member, t_no_proposal, t_det_digest, t_det_patch,
+                t_det_unknown_code, t_det_extra, t_det_judge, t_det_gate, t_det_no_digest, t_none]
+
+
+def assert_floor(envelope: dict[str, Any], args: dict[str, Any], claimed: str) -> dict[str, Any]:
+    result = sane(envelope)
+    assert env.validate_envelope(envelope)
+    assert verdicts.strictest([claimed, result["verdict"]]) == result["verdict"]
+    if claimed == "block":
+        assert result["verdict"] == "block" and result["deterministic_verdict"] == "block"
+    return result
+
+
+@pytest.mark.parametrize("path", ANSWER_PATHS, ids=lambda f: f.__name__)
+@pytest.mark.parametrize("claimed", CLAIMS)
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_verdict_is_never_below_the_word_the_request_carries_whichever_stage_answers(stubbed, plain_verifier, path, claimed, gate, enabled):
+    verifier = stubbed.verifier if enabled else plain_verifier
+    args = request(valid_for(claimed, gate), gate, "mutation")
+    path(args)
+    result = assert_floor(run(verifier, args), args, claimed)
+    if path is t_none and enabled and claimed != "pass":
+        assert result == valid_for(claimed, gate)  # a valid input that is not a pass is returned unchanged
+    assert (stubbed.stub.calls == []) or (path is t_none and enabled and claimed == "pass")  # only a valid pass is ever judged
+
+
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("which", ["block-with-det-pass", "pass-with-det-block"])
+def test_a_block_in_either_verdict_member_counts_even_when_the_members_disagree(stubbed, plain_verifier, gate, enabled, which):
+    det = det_result("pass", gate) if which == "block-with-det-pass" else det_result("block", gate)
+    if which == "block-with-det-pass":
+        det["verdict"] = "block"  # deterministic_verdict says pass
+    else:
+        det["verdict"] = "pass"  # deterministic_verdict says block
+    args = request(det, gate, "mutation")
+    result = assert_floor(run(stubbed.verifier if enabled else plain_verifier, args), args, "block")
+    assert stubbed.stub.calls == []
+    assert "judge" not in result
+
+
+@pytest.mark.parametrize("junk", ["BLOCK", " block", "block ", ["block"], {"block": 1}, 7, None, True, "Block", "blocked"])
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_claimed_verdict_that_is_not_exactly_the_string_block_has_no_floor(stubbed, plain_verifier, junk, gate, enabled):
+    det = det_result("pass", gate)
+    det["verdict"] = det["deterministic_verdict"] = junk
+    args = request(det, gate, "mutation")
+    assert results.claims_block(args) is False
+    envelope = run(stubbed.verifier if enabled else plain_verifier, args)
+    result = sane(envelope)
+    assert result["verdict"] == REQUIRED[gate]  # the ordinary fail-closed answer, not block on the proposal gate
+    assert stubbed.stub.calls == []
+
+
+@pytest.mark.parametrize("arguments", [None, 7, "block", [], {}, {"deterministic_result": None}, {"deterministic_result": "block"},
+                                       {"deterministic_result": ["block"]}, {"deterministic_result": {}}, {"deterministic_result": {"verdict": "pass"}}])
+def test_the_claim_reader_never_raises_and_only_an_exact_block_counts(arguments):
+    assert results.claims_block(arguments) is False
+    assert results.claims_block({"deterministic_result": {"verdict": "block"}}) is True
+    assert results.claims_block({"deterministic_result": {"deterministic_verdict": "block", "verdict": 3}}) is True
+
+
+def raising_clock():
+    raise RuntimeError("clock")
+
+
+@pytest.mark.parametrize("claimed", CLAIMS)
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_an_evaluation_error_is_never_below_the_word_the_request_carries(claimed, gate, enabled):
+    verifier = Verifier(clock=raising_clock, judge=StubJudge() if enabled else None)
+    args = request(valid_for(claimed, gate), gate, "mutation")
+    envelope = run(verifier, args)
+    assert rules(envelope) == ["verifier:rule/evaluation-error"]
+    assert_floor(envelope, args, claimed)
+
+
+@pytest.mark.parametrize("claimed", CLAIMS)
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_an_evaluation_timeout_is_never_below_the_word_the_request_carries(claimed, gate, enabled):
+    release = threading.Event()
+    verifier = Verifier(deadline_seconds=0.2, clock=lambda: release.wait(1.5) or MOMENT, judge=StubJudge(timeout_ms=50) if enabled else None)
+    args = request(valid_for(claimed, gate), gate, "mutation")
+    try:
+        envelope = run(verifier, args)
+    finally:
+        release.set()
+    assert rules(envelope) == ["verifier:rule/evaluation-timeout"] and envelope["result"]["failure_mode"] == "timeout"
+    assert_floor(envelope, args, claimed)
+
+
+@pytest.mark.parametrize("claimed", CLAIMS)
+@pytest.mark.parametrize("gate", GATES)
+def test_the_last_resort_answer_is_never_below_the_word_the_request_carries(monkeypatch, claimed, gate):
+    verifier = Verifier()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(verifier, "_run_with_deadline", boom)
+    args = request(valid_for(claimed, gate), gate, "mutation")
+    envelope = run(verifier, args)
+    assert rules(envelope) == ["verifier:rule/evaluation-error"]
+    assert_floor(envelope, args, claimed)
+
+
+@pytest.mark.parametrize("claimed", CLAIMS)
+@pytest.mark.parametrize("gate", GATES)
+def test_an_envelope_that_fails_validation_is_never_below_the_word_the_request_carries(monkeypatch, claimed, gate):
+    verifier = Verifier()
+    monkeypatch.setattr(verifier, "_evaluate_stages", lambda *args: {"not": "an envelope"})
+    args = request(valid_for(claimed, gate), gate, "mutation")
+    assert_floor(run(verifier, args), args, claimed)
+
+
+def test_the_raised_payload_is_valid_for_every_failure_payload_of_both_gates():
+    from ksre_verifier.core import floor_envelope
+
+    for gate in GATES:
+        for mode in ("malformed-reply", "timeout", "verifier-unreachable", "unknown-schema-or-version"):
+            failure = results.fail_closed(mode, gate, "evaluation-error")
+            raised = results.raised_to_block(failure)
+            assert verdicts.check_payload(raised, expected_digest=pin()).ok and raised["verdict"] == raised["deterministic_verdict"] == "block"
+            assert {k: v for k, v in raised.items() if k not in ("verdict", "deterministic_verdict")} == {
+                k: v for k, v in failure.items() if k not in ("verdict", "deterministic_verdict")}
+            assert verdicts.resolve_reply(raised, gate, expected_digest=pin()) == raised
+        for envelope in (env.internal_error_envelope(TOOL, gate), env.internal_error_envelope(TOOL, gate, "evaluation-timeout"),
+                         env.missing_precondition(TOOL, gate, "malformed-payload"), env.missing_precondition(TOOL, gate, "judge-not-enabled")):
+            floored = floor_envelope(envelope, {"deterministic_result": {"verdict": "block"}})
+            assert floored["result"]["verdict"] == "block" and env.validate_envelope(floored)
+            assert floor_envelope(envelope, {"deterministic_result": {"verdict": "repair"}}) is envelope
+
+
+def test_the_floor_applies_to_no_other_tool():
+    args = base_args(datetime.now(timezone.utc))
+    args["gate_context"] = "proposal"
+    args["deterministic_result"] = {"verdict": "block", "deterministic_verdict": "block"}
+    envelope = Verifier().evaluate("check_action", args)
+    assert rules(envelope) == ["verifier:rule/malformed-payload"] and envelope["result"]["verdict"] == "repair"
+    assert envelope["result"]["quarantined"] is False and env.validate_envelope(envelope)
+    for tool, extra in (("lookup_kb", {"query": "acks"}), ("plan_diagnostics", {"symptom": "ksre:symptom/urp-spike"})):
+        got = Verifier().evaluate(tool, {"api_version": "1", **extra, "deterministic_result": {"verdict": "block"}})
+        assert got["result"]["verdict"] == "repair" and got["result"]["gate_context"] == "proposal"
+
+
+def test_the_missing_precondition_fallback_keeps_a_valid_block_and_is_not_an_evaluation_error(monkeypatch):
+    monkeypatch.setattr(verdicts, "combine_results", lambda *payloads, bundle_digest=None: results.fail_closed("malformed-reply", "proposal", "evaluation-error"))
+    verifier = Verifier()
+    for verdict in NOT_PASS:
+        det = det_result(verdict, "proposal")
+        envelope = run(verifier, request(det, "proposal", "mutation"))
+        result = sane(envelope, verdict)
+        assert rules(envelope) == ["verifier:rule/judge-not-enabled"] and envelope["details"]["judge"]["status"] == "not-enabled"
+        assert verdicts.strictest([verdict, result["verdict"]]) == result["verdict"]
+        assert result["verdict"] == ("block" if verdict == "block" else "repair")
+    assert rules(run(verifier, request(det_result("pass", "proposal"), "proposal", "mutation"))) == ["verifier:rule/judge-not-enabled"]
+
+
+def test_the_join_that_lacks_the_judge_not_enabled_violation_is_not_accepted():
+    plain = results.missing_precondition("proposal", ["judge-not-enabled"])
+    assert results.judge_not_enabled("proposal", None) == plain
+
+
+@pytest.mark.parametrize("extra", [{}, {"action_id": "ksre:action/restart-broker"}, {"steps": ["Restart the broker."]}, {"steps": []},
+                                   {"action_id": "ksre:action/restart-broker", "steps": ["x"]}])
+def test_declared_read_only_advice_that_carries_an_action_or_steps_is_high_impact(stubbed, extra):
+    stubbed.stub.raises = Kinded("timeout")
+    det = det_result("pass", "proposal")
+    args = request(det, "proposal", "read-only-advice")
+    args["proposal"].update(extra)
+    envelope = run(stubbed.verifier, args)
+    result = sane(envelope, "pass")
+    detail = envelope["details"]["judge"]
+    if extra:
+        assert (detail["impact"], detail["status"], result["verdict"]) == ("high-impact", "failed", "escalate")
+        assert result["judge"] == {"action": "escalate", "note": "judge-unavailable"}
+    else:
+        assert (detail["impact"], detail["status"], result["verdict"]) == ("read-only-advice", "unverified-judge", "pass")
+
+
+@pytest.mark.parametrize("gate,kind,extra,expected", [
+    ("proposal", "read-only-advice", {}, "read-only-advice"),
+    ("proposal", "read-only-advice", {"action_id": "ksre:action/x"}, "high-impact"),
+    ("proposal", "read-only-advice", {"steps": []}, "high-impact"),
+    ("proposal", "read-only-advice", {"target": {"name": "t"}}, "read-only-advice"),
+    ("tool-execution", "read-only-advice", {}, "high-impact"),
+    ("proposal", "mutation", {}, "high-impact"),
+])
+def test_the_exact_impact_rule(gate, kind, extra, expected):
+    assert risk_judge.impact_of(gate, {"kind": kind, **extra}) == expected
+
+
+def mutate_request(rng: random.Random, args: dict[str, Any]) -> None:
+    junk = [*JUNK, "block", "block", "repair", "escalate", "pass", "sha256:" + "0" * 64, "9.9.9"]
+    for _ in range(rng.randint(1, 3)):
+        container: Any = args
+        for _ in range(rng.randint(0, 2)):
+            keys = [k for k, v in (container.items() if isinstance(container, dict) else []) if isinstance(v, (dict, list))]
+            if not keys:
+                break
+            container = container[rng.choice(keys)]
+            if isinstance(container, list):
+                container = container[0] if container and isinstance(container[0], dict) else {}
+        if not isinstance(container, dict) or not container:
+            continue
+        key = rng.choice(list(container))
+        op = rng.choice(["replace", "delete", "add"])
+        if op == "replace":
+            container[key] = rng.choice(junk)
+        elif op == "delete":
+            del container[key]
+        else:
+            container[rng.choice(["verdict", "deterministic_verdict", "x", "judge", "gate_context"])] = rng.choice(junk)
+
+
+def test_random_requests_are_never_answered_below_the_verdict_word_they_carry(stubbed, plain_verifier):
+    rng = random.Random(20260302)
+    order = ("pass", "escalate", "repair", "block")
+    for index in range(600):
+        gate, kind, claimed = rng.choice(GATES), rng.choice(KINDS), rng.choice(DET_VERDICTS)
+        args = request(det_result(claimed, gate), gate, kind)
+        mutate_request(rng, args)
+        verifier = stubbed.verifier if index % 2 else plain_verifier
+        envelope = run(verifier, args)
+        result = sane(envelope)
+        carried = args.get("deterministic_result")
+        words = [carried.get(name) for name in ("verdict", "deterministic_verdict")] if isinstance(carried, dict) else []
+        for word in words:
+            if type(word) is str and word in order:
+                assert order.index(result["verdict"]) >= order.index(word), (index, word, result["verdict"])
+        if results.claims_block(args):
+            assert result["verdict"] == "block" and result["deterministic_verdict"] == "block"

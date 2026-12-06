@@ -75,6 +75,8 @@ def request(det: Any, gate: str = "tool-execution", kind: str = "mutation", **ex
             ],
         },
     }
+    if kind == "read-only-advice":  # advice that describes no action (an action_id or steps would make it high impact)
+        del body["proposal"]["action_id"], body["proposal"]["steps"]
     body.update(extra)
     return body
 

@@ -48,6 +48,8 @@ OUTBOUND_CLIENT_ATTRIBUTES = {"connect"}
 FORBIDDEN_ATTRIBUTES = {
     "write_text", "write_bytes", "connect", "connect_ex", "create_connection", "sendto", "urlopen",
     "mkdir", "touch", "unlink", "rename", "symlink_to", "hardlink_to",
+    # asyncio is importable everywhere, so its connection and datagram openers are banned by name as well
+    "open_connection", "open_unix_connection", "sock_connect", "create_unix_connection", "create_datagram_endpoint", "create_unix_server",
 }
 # ``asyncio`` is deliberately not listed: ``mcp_stdio.py`` runs the stdio MCP server on it.
 FORBIDDEN_MODULES_EVERYWHERE = {
@@ -510,7 +512,7 @@ def judge_client_imports(tree: ast.AST) -> list[tuple[ast.AST, bool]]:
 
 def test_only_the_command_line_imports_the_judge_client_and_only_inside_a_function():
     importers = {}
-    for path in sorted(SRC.glob("*.py")):
+    for path in sorted(SRC.rglob("*.py")):
         imports = judge_client_imports(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
         if imports:
             importers[path.name] = imports
@@ -520,3 +522,14 @@ def test_only_the_command_line_imports_the_judge_client_and_only_inside_a_functi
     assert [inside for _, inside in judge_client_imports(ast.parse("from .judge_loopback import X\ndef f():\n    from . import judge_loopback\n"))] == [False, True]
     assert [inside for _, inside in judge_client_imports(ast.parse("import ksre_verifier.judge_loopback\nclass C:\n    def m(self):\n        import ksre_verifier.judge_loopback as j\n"))] == [False, True]
     assert judge_client_imports(ast.parse("from .judge import X\nimport json")) == []
+
+
+def test_the_asyncio_openers_are_banned_everywhere_including_the_outbound_client():
+    names = ("open_connection", "open_unix_connection", "sock_connect", "create_unix_connection", "create_datagram_endpoint", "create_unix_server")
+    for name in names:
+        assert name in FORBIDDEN_ATTRIBUTES
+        for filename in ("core.py", "mcp_stdio.py", LISTEN_ONLY_FILE, OUTBOUND_CLIENT_FILE, ""):
+            assert name in forbidden_attributes(filename), (name, filename)
+        assert write_offenders(ast.parse(f"await asyncio.{name}(a)"), OUTBOUND_CLIENT_FILE) == [f".{name}"]
+        assert write_offenders(ast.parse(f"loop.{name}(a)"), "mcp_stdio.py") == [f".{name}"]
+    assert {n.split(".")[0] for n in imported_names(ast.parse((SRC / "mcp_stdio.py").read_text(encoding="utf-8")))} >= {"asyncio"}

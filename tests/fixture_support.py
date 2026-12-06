@@ -68,7 +68,7 @@ def pinned_digest() -> str:
 
 def gate_of_request(tool: str, arguments: Any) -> str:
     """The gate context a request is evaluated in (plan_diagnostics and the lookup tools are always proposals)."""
-    if tool in ("plan_diagnostics", "lookup_fact_frames", "lookup_kb", "evaluate_risk"):
+    if tool in ("plan_diagnostics", "lookup_fact_frames", "lookup_kb"):
         return "proposal"
     if isinstance(arguments, dict) and arguments.get("gate_context") == "proposal":
         return "proposal"

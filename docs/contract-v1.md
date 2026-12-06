@@ -29,7 +29,11 @@ document says how the service uses them and never restates them as its own vocab
   `check_config` emits `escalate` only when a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`.
   `evaluate_risk` emits `escalate` only when the judge says `escalate`, when a review that was due
   could not be completed on a high-impact proposal, or when the `deterministic_result` it was given is
-  itself an `escalate` that it returns unchanged (section 13.8); it never lowers a verdict (13.7).
+  itself an `escalate` that it returns unchanged (section 13.8). Its monotonicity guarantee is exactly
+  this (13.7): for a valid `deterministic_result` the verdict is never lowered, and it is returned
+  unchanged when it is not `pass`; for any request the verdict is never below `block` when the
+  `verdict` or `deterministic_verdict` of its `deterministic_result` is exactly the string `block`
+  (the block floor, which also holds for every fail-closed answer).
   `unverified` is never a verdict; it exists only as a value of `result.claim_status`. The word
   `unverified-judge` (section 13.8) is a note on a result, not a claim status and not a verdict.
 - P3. Every response has `grants_write_authority: false` (schema `const`).
@@ -45,9 +49,18 @@ document says how the service uses them and never restates them as its own vocab
   values, no URL path or query, no unknown tool name, no exception text, no
   JSON-schema validator message (they embed the offending instance), no free text produced by
   `ksre` (its messages interpolate request values with `repr`). All `message` strings are static
-  text chosen by the service or by the ontology helper that built the result.
+  text chosen by the service or by the ontology helper that built the result. The one exception is
+  `evaluate_risk`: its `result` is the caller's `deterministic_result` passed through after the secret
+  scan and the shell-fragment check, so `violations[].message`, `subject`, `redirect_target`, `claims`
+  and every other member of it are text of the caller's input, and
+  `details.judge.advisory.rationale` is filtered judge text that may quote the proposal (13.9, 13.11).
+  Log lines still contain none of it.
 - P5. Fail closed: anything the service cannot evaluate yields a verdict that does not permit
-  execution. There is no code path that returns `pass` by default.
+  execution. There is no code path that returns `pass` by default. The one deliberate exception is
+  `evaluate_risk` on a proposal gate: when the judge fails on a valid, declared read-only-advice
+  proposal, the deterministic `pass` is kept and annotated `unverified-judge` (13.8). A fail-closed
+  answer of `evaluate_risk` is `block` on `tool-execution` and `repair` on `proposal`, `escalate` when the
+  judge failed on a high-impact proposal, and `block` whenever the input's own verdict word is `block`.
 - P6. Both transports call one function, `Verifier.evaluate(tool_name, arguments) -> dict`, which
   owns every rule in sections 4-7 and 12 including the deadline. Transports contain no verdict logic (the
   HTTP transport only maps a finished result to a status code, section 8).
@@ -1875,9 +1888,11 @@ that must not load an overlay on the HTTP transport.
 
 `evaluate_risk` is an optional semantic review of a proposal by a model (the "judge") behind an
 OpenAI-compatible chat-completions endpoint on the same machine. It is strictly secondary. The
-deterministic tools of sections 2.1 to 2.6 decide first and stay the blocking layer. `evaluate_risk` does
+deterministic tools decide first and stay the blocking layer. `evaluate_risk` does
 not run them: the caller passes the result of one of them as `deterministic_result` together with the
-proposal it was about. The judge is asked only when that result is a valid `pass` for the call's gate
+proposal it was about. The input is any valid ontology verdict payload for the call's gate: the results
+of the lookup tools and combined results (`combine_results`) are valid inputs as much as those of
+sections 2.1 to 2.6. The judge is asked only when that result is a valid `pass` for the call's gate
 (13.4). The judge can annotate a result and can raise `pass` to `escalate`. It cannot lower any verdict,
 and it cannot set `repair` or `block` (13.7). The tool is off by default (13.2).
 
@@ -1947,7 +1962,7 @@ applies decides:
 2. `deterministic_result` is not valid for the gate (13.8 "Invalid input"): a fail-closed result.
    `details.judge.status` is `deterministic-result-invalid`. The judge is not asked.
 3. The verdict of `deterministic_result` is not `pass`: it is returned unchanged and the judge is not
-   asked. `details.judge.status` is `skipped`.
+   asked. `details.judge.status` is `not-reviewed`.
 4. Otherwise one request is sent (13.5), the reply is parsed strictly (13.6) and the policy of 13.8 gives
    the result.
 
@@ -2038,11 +2053,25 @@ judge is not asked; and the verdict of the answer is never below the verdict of 
 step of 13.4. The join of 13.8 "Judge not enabled" can raise the verdict of a valid input to `repair` or
 `block`; it never lowers it.
 
+The guarantee, exactly as the code provides it:
+
+- For a valid input (13.8 "Invalid input") the verdict is never lowered. An input that is not `pass`
+  is returned unchanged; the join of 13.8 "Judge not enabled" can only raise it.
+- For any request, valid or not, the verdict is never below `block` when the `verdict` or the
+  `deterministic_verdict` of `deterministic_result` is exactly the string `block` (the block floor of
+  13.8). This includes a result that is not valid, one whose `verdict` and `deterministic_verdict`
+  disagree, an evaluation timeout and an evaluation error.
+- An input that is not valid and does not say `block` gets the fail-closed answer of its gate, which is
+  `block` on `tool-execution` and `repair` on `proposal`. The guarantee is not "never below the input"
+  for such an input: its verdict word is not trusted.
+
 ### 13.8 Policy
 
-Impact of a call: `read-only-advice` only when `gate_context` is `proposal` and `proposal.kind` is
-`read-only-advice`. Every other call is `high-impact`: every `tool-execution` call, and every `tool-call`
-and `mutation` on either gate.
+Impact of a call: `read-only-advice` only when `gate_context` is `proposal`, `proposal.kind` is
+`read-only-advice` and the proposal carries neither an `action_id` nor `steps`. The `kind` is declared by
+the caller, so a proposal that names an action or steps is never treated as read-only advice; such a
+request is not rejected, it is `high-impact`. Every other call is `high-impact`: every `tool-execution`
+call, and every `tool-call` and `mutation` on either gate.
 
 For a valid input whose verdict is `pass` and an enabled judge:
 
@@ -2064,7 +2093,7 @@ Other rows, in the order of 13.4:
 |---|---|---|---|
 | judge not enabled | see below | absent | `not-enabled` |
 | input not valid for the gate | see below | absent | `deterministic-result-invalid` |
-| input verdict is `repair`, `block` or `escalate` | the input, unchanged | absent | `skipped` |
+| input verdict is `repair`, `block` or `escalate` | the input, unchanged | absent | `not-reviewed` |
 
 **Judge not enabled.** The tool answers the missing precondition with rule
 `verifier:rule/judge-not-enabled` (category `missing-precondition`, no subject, claim status
@@ -2076,7 +2105,17 @@ by code and then rule, `claim_status` is `unverified`, `claims` of the input are
 failure mode of the input carries over. A valid input of `pass` therefore becomes `repair` or `block`,
 and a valid `escalate` becomes `repair` or `block` too, and a valid `block` stays `block`. If the join does
 not pass the ontology payload check, or the input is not valid, the answer is the plain
-missing-precondition result. In every case the result holds the `judge-not-enabled` violation.
+missing-precondition result; when the input then carries `verdict` `block` the block floor below raises
+the answer to `block` on either gate. In every case the result holds the `judge-not-enabled` violation.
+
+**The block floor.** After the envelope of an `evaluate_risk` call is chosen, in one place
+(`ksre_verifier.core.floor_envelope`, applied by `Verifier.evaluate` and by the HTTP last-resort path),
+the answer is raised when `arguments.deterministic_result` is an object whose `verdict` or
+`deterministic_verdict` is exactly the string `block`: `result.verdict` and `result.deterministic_verdict`
+become `block` and nothing else changes. This holds for every answering path (a stage 2 to 7 answer, the
+timeout, an evaluation error, an invalid input, a disabled judge, a judge failure). Any other value
+(`BLOCK`, a list, a number, `repair`, `escalate`) gives no floor. The raised envelope is validated; if it
+is not valid, the answer is the `malformed-payload` transport failure, which is `block`.
 
 **Invalid input.** `deterministic_result` is valid for the gate only when all of these hold:
 `ksre.verdicts.resolve_reply(deterministic_result, gate_context, expected_digest=<pinned digest>)` returns it
@@ -2097,13 +2136,13 @@ on a proposal the result is `quarantined: true` (5). The judge is not asked.
 | Member | Type | Notes |
 |---|---|---|
 | `enabled` | boolean | false for `not-evaluated` and `not-enabled`; true for every other status |
-| `status` | enum | `not-evaluated`, `not-enabled`, `deterministic-result-invalid`, `skipped`, `pass`, `warn`, `escalate`, `failed`, `unverified-judge` (13.8) |
+| `status` | enum | `not-evaluated`, `not-enabled`, `deterministic-result-invalid`, `not-reviewed`, `pass`, `warn`, `escalate`, `failed`, `unverified-judge` (13.8) |
 | `called` | boolean | true only when a request was attempted: statuses `pass`, `warn`, `escalate`, `failed`, `unverified-judge` |
 | `impact` | `high-impact`, `read-only-advice` or null | null unless the judge is enabled and the input is valid |
 | `verdict` | `pass`, `warn`, `escalate` or null | the judge's own word; null when no reply was accepted |
 | `failure` | `timeout`, `unreachable`, `malformed-reply` or null | the failure kind (13.3, 13.6); null unless `status` is `failed` or `unverified-judge` |
 | `fail_safe` | `escalate`, `annotate` or null | `escalate` for `failed`, `annotate` for `unverified-judge`; null otherwise |
-| `requires_human_confirmation` | boolean | true exactly when `result.verdict` is `escalate`, including a skipped input that was already `escalate` |
+| `requires_human_confirmation` | boolean | true exactly when `result.verdict` is `escalate`, including a not-reviewed input that was already `escalate` |
 | `advisory` | null or object | non-null only for `warn` and `escalate` (below) |
 
 `not-evaluated` is the default of every envelope that did not reach the handler: a stage 2 to 7 answer, a

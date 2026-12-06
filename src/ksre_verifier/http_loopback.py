@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from . import __version__
-from .core import Verifier, canonical_json, gate_of_call, tool_for_route
+from .core import Verifier, canonical_json, floor_envelope, gate_of_call, tool_for_route
 from .decode import MAX_BYTES, OK as LIMITS_OK, check_limits
 from .envelope import API_VERSION, TOOL_EVALUATE_RISK, internal_error_envelope, transport_failure_envelope
 from .logging_setup import log_call, log_event
@@ -259,6 +259,7 @@ def make_handler(
             # resolves to one, the gate once the body has decoded to an object. Defaults: check_action / tool-execution.
             self._tool = "check_action"
             self._gate = "tool-execution"
+            self._arguments: Any = None  # the decoded body once there is one (the block floor of ``evaluate_risk`` reads it)
             if self.command != "POST":
                 self._request_read()  # nothing more to read: the deadline has done its job
             try:
@@ -276,6 +277,8 @@ def make_handler(
                 # one log line if none was written, so a 5xx without a log line is impossible.
                 try:
                     envelope = internal_error_envelope(self._tool, self._gate)
+                    if self._tool == TOOL_EVALUATE_RISK:
+                        envelope = floor_envelope(envelope, self._arguments)
                     if not self._written:
                         self._write(HTTPStatus.INTERNAL_SERVER_ERROR, envelope)
                     if not self._logged:
@@ -386,6 +389,7 @@ def make_handler(
             if not isinstance(arguments, dict):
                 self._reject(HTTPStatus.BAD_REQUEST, tool=tool, started=started, nbytes=length)
                 return
+            self._arguments = arguments
             try:
                 self._gate = gate_of_call(tool, arguments)  # the core's derivation, computed once, here
             except Exception:
