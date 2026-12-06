@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 RULE_ID = "ksre:forbidden-operation/credential-in-arguments"
 
@@ -84,11 +84,15 @@ def has_userinfo_credential(value: str) -> bool:
     return False
 
 
-def string_rule(value: str) -> str | None:
-    """Name of the first string rule matched by ``value``, else ``None``."""
+def string_rule(value: str, *, embedded_manifest: bool = True) -> str | None:
+    """Name of the first string rule matched by ``value``, else ``None``.
+
+    ``embedded_manifest=False`` leaves out the ``embedded-secret-manifest`` rule; only the scan of the raw text of a
+    ``manifest_yaml`` that does not parse passes it (see ``scan``).
+    """
     if _PEM.search(value):
         return "pem-private-key"
-    if _MANIFEST.search(value) and "data" in value.lower():
+    if embedded_manifest and _MANIFEST.search(value) and "data" in value.lower():
         return "embedded-secret-manifest"
     if has_userinfo_credential(value):
         return "url-userinfo"
@@ -116,22 +120,42 @@ def _is_secret_fact(fact: Any) -> bool:
     return is_non_empty(fact.get("data")) or is_non_empty(fact.get("stringData"))
 
 
-def scan(value: Any) -> SecretHit | None:
-    """Walk the whole request; return the first hit (depth-first, insertion order) or ``None``."""
+def scan(
+    value: Any,
+    *,
+    raw_text_key: str | None = None,
+    raw_text_rule: Callable[[str], str | None] | None = None,
+) -> SecretHit | None:
+    """Walk the whole request; return the first hit (depth-first, insertion order) or ``None``.
+
+    ``raw_text_key`` names one top-level member whose string value is the raw text of a document that did not
+    parse (a ``manifest_yaml``). That one string is scanned without the ``embedded-secret-manifest`` rule (a
+    multi-document stream or a duplicate-key document that only names a Secret kind next to the word
+    ``metadata`` is not a manifest), and by ``raw_text_rule`` in addition when it is given. Every other string
+    is scanned as before.
+    """
     if isinstance(value, dict) and isinstance(value.get("evidence"), list):
         for index, fact in enumerate(value["evidence"]):
             if _is_secret_fact(fact):
                 return SecretHit("k8s-secret-payload", ("evidence", index))
-    return _walk(value, ())
+    return _walk(value, (), (raw_text_key,) if raw_text_key is not None else None, raw_text_rule)
 
 
-def _walk(node: Any, path: tuple[Any, ...]) -> SecretHit | None:
+def _walk(
+    node: Any,
+    path: tuple[Any, ...],
+    raw_path: tuple[Any, ...] | None = None,
+    raw_text_rule: Callable[[str], str | None] | None = None,
+) -> SecretHit | None:
     if isinstance(node, str):
-        rule = string_rule(node)
+        if raw_path is not None and path == raw_path:
+            rule = string_rule(node, embedded_manifest=False) or (raw_text_rule(node) if raw_text_rule else None)
+        else:
+            rule = string_rule(node)
         return SecretHit(rule, path) if rule else None
     if isinstance(node, list):
         for index, child in enumerate(node):
-            hit = _walk(child, path + (index,))
+            hit = _walk(child, path + (index,), raw_path, raw_text_rule)
             if hit:
                 return hit
         return None
@@ -146,7 +170,7 @@ def _walk(node: Any, path: tuple[Any, ...]) -> SecretHit | None:
                 rule = string_rule(key)  # the string rules apply to a key as they do to a value, whatever it maps to
                 if rule:
                     return SecretHit(rule, path + (key,))
-            hit = _walk(child, path + (key,))
+            hit = _walk(child, path + (key,), raw_path, raw_text_rule)
             if hit:
                 return hit
         return None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import threading
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -11,7 +12,7 @@ from ksre import actions as ksre_actions
 from ksre import causal as ksre_causal
 from ksre import ownership as ksre_ownership
 
-from . import decode, forbidden, results, secret_scan
+from . import decode, forbidden, kb_secrets, results, secret_scan
 from . import envelope as env
 from .actions_check import ISR_COLLECTOR, declared_target_kinds, verb_set
 from .context import Context, EvaluationError
@@ -29,7 +30,7 @@ from .pin import load_pin
 from .preconditions_stage import check_preconditions
 from .routes import http_route_for, tool_for_route
 from .sanitize import sanitize_path
-from .schemas import input_validator
+from .schemas import input_validator, load_schema
 from .tools import tool_descriptors
 
 __all__ = [
@@ -47,6 +48,16 @@ DEFAULT_DEADLINE_SECONDS = 2.0
 
 def _real_clock() -> datetime:
     return datetime.now(timezone.utc)
+
+
+@functools.lru_cache(maxsize=None)
+def _declares_evidence(tool: str) -> bool:
+    """Whether the input schema of ``tool`` declares an ``evidence`` property (contract 4.2, observation scope)."""
+    try:
+        properties = load_schema(tool, "input").get("properties", {})
+    except KeyError:
+        return False  # no schema: nothing is declared, so everything is scanned in full
+    return isinstance(properties, dict) and "evidence" in properties
 
 
 def gate_of_call(tool: str, arguments: Any) -> str:
@@ -184,15 +195,20 @@ class Verifier:
         # Stage 3: secrets. A manifest document is parsed first: the raw YAML text is not string-scanned
         # when it parses, only the parsed object is (so secret keys inside it are found, and prose such
         # as "kind: Secret" next to "metadata" is not mistaken for an embedded Secret). A document that
-        # does not parse is scanned as raw text, so a PEM header, JWT or password assignment in it still
-        # blocks; a clean one is malformed-payload.
+        # does not parse is scanned as raw text instead, without the embedded-secret-manifest rule (a
+        # multi-document stream or a duplicate-key document is not a manifest) and with the text assignment
+        # and value-shape rules of the knowledge base, so a PEM header, JWT, password or token assignment or a
+        # cloud key prefix in it still blocks; a clean one is malformed-payload.
         scan_args = args
+        raw_key: str | None = None
         manifest_text = args.get("manifest_yaml")
         if tool == env.TOOL_CHECK_MANIFEST and isinstance(manifest_text, str):
             parsed_yaml = parse_manifest_yaml(manifest_text)
             if parsed_yaml is not None:
                 scan_args = {**args, "manifest_yaml": parsed_yaml}
-        hit = secret_scan.scan(scan_args)
+            else:
+                raw_key = "manifest_yaml"
+        hit = secret_scan.scan(scan_args, raw_text_key=raw_key, raw_text_rule=kb_secrets.assignment_or_shape_rule)
         if hit is not None:
             return env.build(
                 tool, results.forbidden(gate, secret_scan.RULE_ID, "unverified", sanitize_path(tool, hit.path))
@@ -200,7 +216,9 @@ class Verifier:
         if scan_args is args and tool == env.TOOL_CHECK_MANIFEST and isinstance(manifest_text, str):
             return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml")
         # Stage 4: forbidden operations: a shell fragment anywhere (both tools), then the verbs.
-        fragment = forbidden.shell_fragment_path(args, yaml_exempt=tool == env.TOOL_CHECK_MANIFEST)
+        fragment = forbidden.shell_fragment_path(
+            args, yaml_exempt=tool == env.TOOL_CHECK_MANIFEST, evidence_declared=_declares_evidence(tool)
+        )
         if fragment is not None:
             return env.build(
                 tool, results.forbidden(gate, forbidden.SHELL_FRAGMENT, "cited", sanitize_path(tool, fragment))

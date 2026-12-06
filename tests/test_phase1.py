@@ -324,6 +324,59 @@ def test_unparseable_yaml_without_a_secret_is_still_malformed(gate):
     assert env["result"]["violations"][0]["rule"].endswith("malformed-payload")
 
 
+# Unparseable YAML that only names a Secret kind next to the word ``metadata`` is malformed, as before the raw scan.
+_NAMES_A_SECRET_UNPARSEABLE = {
+    "two-documents": "apiVersion: v1\nkind: Secret\nmetadata: {name: a}\n---\nkind: X\n",
+    "duplicate-key": "k: v\nk: w\nkind: Secret\nmetadata: {}\n",
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("name", sorted(_NAMES_A_SECRET_UNPARSEABLE))
+def test_unparseable_yaml_that_names_a_secret_kind_is_malformed_not_a_credential(name, gate):
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": _NAMES_A_SECRET_UNPARSEABLE[name]}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["verdict"] == ("repair" if gate else "block")
+    assert [v["rule"] for v in env["result"]["violations"]] == ["verifier:rule/malformed-payload"]
+    assert env["result"]["violations"][0]["subject"] == "/manifest_yaml"
+
+
+_RAW_TEXT_ASSIGNMENTS = {
+    "token-assignment": "to" + "ken: " + MARKERS[3],
+    "api-key-assignment": "api" + "Key = " + MARKERS[3],
+    "cloud-key-prefix": "AK" + "IA" + "A1B2C3D4E5F6G7H8",
+    "env-pair": "- name: DB_" + "PASS\n  value: " + MARKERS[3],
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("shape", sorted(_RAW_TEXT_ASSIGNMENTS))
+def test_a_sensitive_assignment_in_unparseable_yaml_blocks_on_both_gates(shape, gate):
+    text = _BROKEN_YAML + _RAW_TEXT_ASSIGNMENTS[shape] + "\n"
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["verdict"] == "block"
+    assert env["result"]["claim_status"] == "unverified"
+    assert _rules(env) == ["ksre:forbidden-operation/credential-in-arguments"] * len(_rules(env)) != []
+    body = canonical_json(env)
+    assert MARKERS[3] not in body and _RAW_TEXT_ASSIGNMENTS[shape] not in body
+
+
+def test_the_raw_text_scan_does_not_change_other_arguments_or_the_default_string_rule():
+    from ksre_verifier import secret_scan
+
+    manifest = "kind: " + "Sec" + "ret\nmetadata: {}\n"
+    assert secret_scan.string_rule(manifest) == "embedded-secret-manifest"
+    assert secret_scan.string_rule(manifest, embedded_manifest=False) is None
+    assert secret_scan.scan({"manifest_yaml": manifest, "x": manifest}, raw_text_key="manifest_yaml") is not None
+    assert secret_scan.scan({"x": manifest}, raw_text_key="manifest_yaml").path == ("x",)
+    assert secret_scan.scan({"manifest_yaml": manifest}).rule == "embedded-secret-manifest"
+
+
 _ARGO_IGNORE_SECRET = (
     "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: demo\n  namespace: argocd\n"
     "spec:\n  ignoreDifferences:\n  - group: \"\"\n    kind: Secret\n    jsonPointers:\n    - /data\n"

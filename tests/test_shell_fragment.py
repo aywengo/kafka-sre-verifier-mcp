@@ -165,11 +165,18 @@ def test_no_fixture_that_is_not_about_shell_fragments_contains_one():
     """The static pattern must never fire on the shared suite's ordinary requests."""
     for case in load_suite()["cases"]:
         arguments = expand(case["arguments"], datetime.now(timezone.utc))
-        fires = forbidden.shell_fragment_path(arguments, yaml_exempt=case["tool"] == "check_manifest") is not None
+        fires = forbidden.shell_fragment_path(
+            arguments, yaml_exempt=case["tool"] == "check_manifest", evidence_declared=case["tool"] == "check_action"
+        ) is not None
         assert fires == (RULE in case["expect"]["rules"]), case["id"]
 
 
 # ---------------------------------------------------------------------------------------------- scope (4.2)
+
+def narrow(arguments, **kw):
+    """The scan as ``check_action`` gets it: its schema declares ``evidence``, so observation text is out of scope."""
+    return forbidden.shell_fragment_path(arguments, evidence_declared=True, **kw)
+
 
 BAD = "x; y"
 OBSERVATION_TEXT = "lag > 1000; a=1&b=2 | $HOME `x`\nnext <none> ->"
@@ -246,14 +253,14 @@ def test_every_in_scope_location_is_reported_at_its_path(name, tool):
 @pytest.mark.parametrize("name", OUT_OF_SCOPE)
 @pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics"])
 def test_observation_text_is_not_scanned(name, tool):
-    assert forbidden.shell_fragment_path(request(tool, evidence=[OUT_OF_SCOPE[name]])) is None
+    assert narrow(request(tool, evidence=[OUT_OF_SCOPE[name]])) is None
 
 
 def test_observation_text_inside_every_fact_of_the_list_is_not_scanned():
     facts = [fact(log_excerpt=OBSERVATION_TEXT) for _ in range(5)]
-    assert forbidden.shell_fragment_path(request(evidence=facts)) is None
+    assert narrow(request(evidence=facts)) is None
     facts[4]["evidence_ref"]["ref"] = BAD
-    assert forbidden.shell_fragment_path(request(evidence=facts)) == ("evidence", 4, "evidence_ref", "ref")
+    assert narrow(request(evidence=facts)) == ("evidence", 4, "evidence_ref", "ref")
 
 
 @pytest.mark.parametrize(
@@ -273,11 +280,11 @@ def test_observation_text_inside_every_fact_of_the_list_is_not_scanned():
     ],
 )
 def test_keys_block_everywhere(arguments, expected):
-    assert forbidden.shell_fragment_path(request(**arguments)) == expected
+    assert narrow(request(**arguments)) == expected
 
 
 def test_a_dollar_alone_in_an_observation_key_is_not_a_fragment():
-    assert forbidden.shell_fragment_path(request(evidence=[fact(**{"price$": 1}, more={"a$b": 1})])) is None
+    assert narrow(request(evidence=[fact(**{"price$": 1}, more={"a$b": 1})])) is None
 
 
 @pytest.mark.parametrize(
@@ -300,21 +307,21 @@ def test_a_dollar_alone_in_an_observation_key_is_not_a_fragment():
     ],
 )
 def test_wrong_typed_containers_are_scanned_in_full(arguments, expected):
-    assert forbidden.shell_fragment_path(request(**arguments)) == expected
+    assert narrow(request(**arguments)) == expected
 
 
 @pytest.mark.parametrize("value", [None, 1, 1.5, True, [], {}, "plain", ["plain", 2, None]])
 def test_wrong_typed_containers_that_are_clean_do_not_crash(value):
     for key in ("evidence", "action", "target", "extra"):
-        assert forbidden.shell_fragment_path({key: value}) is None
-    assert forbidden.shell_fragment_path({"evidence": [value]}) is None
-    assert forbidden.shell_fragment_path({"evidence": [fact(ownership_observation=value, id=value, target=value, evidence_ref=value)]}) is None
+        assert narrow({key: value}) is None
+    assert narrow({"evidence": [value]}) is None
+    assert narrow({"evidence": [fact(ownership_observation=value, id=value, target=value, evidence_ref=value)]}) is None
 
 
 @pytest.mark.parametrize("top", [None, 1, "x; y", ["x; y"], [], "plain"])
 def test_a_request_that_is_not_an_object_never_crashes(top):
     expected = () if top == "x; y" else ((0,) if top == ["x; y"] else None)
-    assert forbidden.shell_fragment_path(top) == expected
+    assert narrow(top) == expected
 
 
 @pytest.mark.parametrize("tool", ["check_action", "plan_diagnostics"])
@@ -339,7 +346,7 @@ def test_end_to_end_observation_text_is_answered_by_the_schema_and_not_as_a_forb
     ({"extra": {"a$b": 1}}, ("extra", "a$b")),
 ])
 def test_dollar_in_keys_follows_the_scope_of_the_key(arguments, expected):
-    assert forbidden.shell_fragment_path(request(**arguments)) == expected
+    assert narrow(request(**arguments)) == expected
 
 
 MULTILINE_YAML = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n"
@@ -368,3 +375,40 @@ def test_other_tools_scan_a_manifest_yaml_value_like_any_string(tool):
     env = Verifier().evaluate(tool, arguments)
     assert env["result"]["verdict"] == "block"
     assert rule_names(env) == [RULE]
+
+
+NESTED_FRAGMENT_EVIDENCE = [fact(log_excerpt=OBSERVATION_TEXT, ownership_observation={"note": "a; b"})]
+
+
+def test_evidence_is_observation_text_only_where_the_schema_declares_it():
+    args = request(evidence=NESTED_FRAGMENT_EVIDENCE)
+    assert forbidden.shell_fragment_path(args) is not None  # strict default: an unexpected member is scanned in full
+    assert forbidden.shell_fragment_path(args, evidence_declared=False) is not None
+    assert forbidden.shell_fragment_path(args, evidence_declared=True) is None
+
+
+@pytest.mark.parametrize("tool", ["lookup_kb", "lookup_fact_frames", "plan_diagnostics", "check_config", "check_command"])
+@pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
+def test_an_evidence_member_on_a_tool_that_does_not_declare_it_is_scanned_in_full(verifier, tool, gate):
+    args = {"api_version": "1", "gate_context": gate, "evidence": [{"log_excerpt": "lag > 1000; echo done"}]}
+    if tool == "lookup_kb":
+        args["query"] = "isr"
+    if tool == "plan_diagnostics":
+        args["symptom"] = "ksre:symptom/urp-spike"
+    env = verifier.evaluate(tool, args)
+    assert env["result"]["verdict"] == "block" and rule_names(env) == [RULE]
+    assert env["result"]["violations"][0]["subject"] == "/*/0/*"  # sanitised: the member is not a schema property
+
+
+def test_the_tools_that_declare_evidence_are_exactly_check_action():
+    from ksre_verifier.core import _declares_evidence
+
+    assert [t for t in Verifier().tools() if _declares_evidence(t["name"])] == [
+        t for t in Verifier().tools() if t["name"] == "check_action"
+    ]
+
+
+def test_check_action_still_treats_evidence_observation_text_as_out_of_scope(verifier):
+    args = request("check_action")
+    args["evidence"] = [fact(log_excerpt=OBSERVATION_TEXT)]
+    assert RULE not in rule_names(verifier.evaluate("check_action", args))
