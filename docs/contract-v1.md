@@ -381,6 +381,12 @@ keys as well as to string values, at every depth, whatever the key maps to (an e
 object). The key is checked after the `sensitive-key` rule for the same entry; a hit on a key is reported
 at the path of that key, which the response sanitises to `*` (a key is never echoed or logged).
 
+For `check_manifest` with a string `manifest_yaml`, the text is parsed first. A document that parses
+is scanned as an object (the rest of the request as usual), so the key rules apply inside it and the
+string rules see one scalar at a time; the raw text is not string-scanned. A document that does not
+parse is scanned as raw text instead: a hit is the result above, and a clean one is
+`malformed-payload` at `/manifest_yaml`.
+
 The secret scan is a heuristic, not a guarantee. A secret under an unrecognised key (any key name
 not listed above), in an unrecognised shape (for example a bearer value shorter than 16 characters),
 or under a look-alike Unicode key is not detected. Callers must never place secret values in

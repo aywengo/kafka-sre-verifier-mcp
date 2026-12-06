@@ -176,21 +176,24 @@ class Verifier:
             return transport_failure_envelope(limit, tool, gate)
         assert isinstance(arguments, dict)
         args: dict[str, Any] = arguments
-        # A manifest document is parsed before the secret and shell scans. The raw YAML text is not a
-        # command line: its newlines are exempt later, and secret keys exist only after parsing.
-        parsed_yaml = None
+        # Stage 3: secrets. A manifest document is parsed first: the raw YAML text is not string-scanned
+        # when it parses, only the parsed object is (so secret keys inside it are found, and prose such
+        # as "kind: Secret" next to "metadata" is not mistaken for an embedded Secret). A document that
+        # does not parse is scanned as raw text, so a PEM header, JWT or password assignment in it still
+        # blocks; a clean one is malformed-payload.
         scan_args = args
-        if tool == env.TOOL_CHECK_MANIFEST and isinstance(args.get("manifest_yaml"), str):
-            parsed_yaml = parse_manifest_yaml(args["manifest_yaml"])
-            if parsed_yaml is None:
-                return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml")
-            scan_args = {**args, "manifest_yaml": parsed_yaml}
-        # Stage 3: secrets.
+        manifest_text = args.get("manifest_yaml")
+        if tool == env.TOOL_CHECK_MANIFEST and isinstance(manifest_text, str):
+            parsed_yaml = parse_manifest_yaml(manifest_text)
+            if parsed_yaml is not None:
+                scan_args = {**args, "manifest_yaml": parsed_yaml}
         hit = secret_scan.scan(scan_args)
         if hit is not None:
             return env.build(
                 tool, results.forbidden(gate, secret_scan.RULE_ID, "unverified", sanitize_path(tool, hit.path))
             )
+        if scan_args is args and tool == env.TOOL_CHECK_MANIFEST and isinstance(manifest_text, str):
+            return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml")
         # Stage 4: forbidden operations: a shell fragment anywhere (both tools), then the verbs.
         fragment = forbidden.shell_fragment_path(args)
         if fragment is not None:
