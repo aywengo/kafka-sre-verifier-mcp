@@ -487,7 +487,8 @@ def test_both_flags_are_accepted_with_both_transports_and_one_kb_loaded_line_is_
     captured = capsys.readouterr()
     assert captured.out == ""
     (line,) = [json.loads(x) for x in captured.err.splitlines()]
-    assert line["event"] == "kb-loaded" and line["level"] == "info" and set(line) == {"ts", "level", "event", *COUNT_KEYS}
+    assert line["event"] == "kb-loaded" and line["level"] == "info" and set(line) == {"ts", "level", "event", "transport", *COUNT_KEYS}
+    assert line["transport"] == transport
     assert {k: line[k] for k in COUNT_KEYS} == {
         "kb_frames": 12, "kb_frames_refused": 0, "kb_overlay_files": 5, "kb_overlay_records": 12,
         "kb_overlay_refused_secret": 0, "kb_overlay_refused_malformed": 0, "kb_overlay_refused_entry": 0,

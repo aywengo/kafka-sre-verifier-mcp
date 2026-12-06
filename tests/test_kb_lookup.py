@@ -440,14 +440,34 @@ def test_overlay_records_of_a_tier_precede_every_public_record_of_it_in_lookup_k
     assert ids(lexical)[-1] == "synth-strimzi-0001" and lexical["details"]["records"][-1]["match"] == "lexical"
 
 
-def test_an_overlay_record_precedes_a_public_one_whatever_the_score(kb_both):
-    # The public record is the better lexical match, and still comes second.
+def test_in_the_lexical_tier_relevance_decides_and_the_overlay_wins_only_a_tie():
+    # The public record is the better lexical match, so it comes first.
     overlay = _record("overlay:a#1", "org-overlay", title="alpha", text="alpha beta")
     public = _record("p-1", "public-pinned", title="alpha alpha alpha", text="alpha alpha alpha alpha")
-    index = Index.build([overlay], [public])
-    hits = index.search("alpha", component=None, version=None, limit=5)
-    assert [(r.id, m) for r, m in hits.top] == [("overlay:a#1", "lexical"), ("p-1", "lexical")]
+    hits = Index.build([overlay], [public]).search("alpha", component=None, version=None, limit=5)
+    assert [(r.id, m) for r, m in hits.top] == [("p-1", "lexical"), ("overlay:a#1", "lexical")]
     assert (hits.total, hits.overlay, hits.public) == (2, 1, 1)
+    # A constructed exact tie goes to the overlay record, even with the higher id, then to the lower id.
+    same = dict(title="alpha", text="alpha beta")
+    tied = Index.build(
+        [_record("o-9", "org-overlay", **same), _record("o-2", "org-overlay", **same)],
+        [_record("p-1", "public-pinned", **same), _record("p-0", "public-pinned", **same)],
+    )
+    hits = tied.search("alpha", component=None, version=None, limit=5)
+    assert [r.id for r, _ in hits.top] == ["o-2", "o-9", "p-0", "p-1"]
+
+
+def test_in_the_exact_symbol_tier_every_overlay_record_precedes_every_public_one_whatever_the_score():
+    overlay = [_record("o-1", "org-overlay", title="x", text="see min.insync.replicas here and a lot of other words")]
+    public = [_record("p-1", "public-pinned", title="min.insync.replicas min.insync.replicas", text="min.insync.replicas")]
+    hits = Index.build(overlay, public).search("min.insync.replicas", component=None, version=None, limit=5)
+    assert [(r.id, m) for r, m in hits.top] == [("o-1", "exact-symbol"), ("p-1", "exact-symbol")]
+    # Inside the tier a better score still orders records of one provenance.
+    two = [_record("p-a", "public-pinned", title="x", text="min.insync.replicas filler filler filler filler"),
+           _record("p-b", "public-pinned", title="min.insync.replicas", text="min.insync.replicas")]
+    hits = Index.build([], two).search("min.insync.replicas", component=None, version=None, limit=5)
+    assert [r.id for r, _ in hits.top] == ["p-b", "p-a"]
+
 
 
 def test_a_small_limit_truncates_and_keeps_the_total(v_both):
@@ -593,7 +613,7 @@ def test_the_trailing_dot_token_rule_in_lookup_kb(v_both):
 
 def test_a_camel_case_name_is_a_symbol():
     assert kb_index.query_symbols("set logRetentionMs now") == ("logRetentionMs",)
-    assert kb_index.query_symbols("a.b x_y c-d eF plain Plain PLAIN 1.5 .. -- _x") == ("a.b", "x_y", "c-d", "eF", "1.5")
+    assert kb_index.query_symbols("a.b x_y c-d eF plain Plain PLAIN 1.5 .. -- _x") == ("a.b", "x_y", "eF", "1.5")
     assert kb_index.query_symbols("end.of.sentence.") == ("end.of.sentence",)
     assert kb_index.query_symbols("") == ()
     camel = _record("p-camel", "public-pinned", title="Option", text="Set the logRetentionMs option to a number.")
@@ -1116,3 +1136,94 @@ def test_a_stored_lexical_term_is_exactly_the_contracts_expression():
             assert term == idf * tf * 2.2 / (tf + 1.2 * (1 - 0.75 + 0.75 * dl / avgdl))  # exact, not approximate
             checked += 1
     assert checked >= 8
+
+
+# ------------------------------------------------------------------------------------------------
+# stop words, symbol rules (a) to (d) and the two-tier order (revised contract 4.3)
+
+
+def test_regression_a_question_does_not_match_nearly_every_record(v_both):
+    query = "what happens when the in-sync replica set shrinks below min.insync.replicas"
+    assert kb_index.query_symbols(query) == ("min.insync.replicas",)  # ``in-sync`` is prose
+    envelope = call(v_both, env.TOOL_LOOKUP_KB, query=query, limit=6)
+    assert envelope["details"]["total_matches"] == 13 < 24
+    assert [(r["rank"], r["provenance"], r["match"], r["id"]) for r in envelope["details"]["records"]] == [
+        (1, "org-overlay", "exact-symbol", "overlay:runbooks/isr-shrink.md#4"),
+        (2, "public-pinned", "exact-symbol", "synth-kafka-0001"),
+        (3, "public-pinned", "exact-symbol", "synth-kafka-0008"),
+        (4, "public-pinned", "exact-symbol", "synth-strimzi-0001"),
+        (5, "org-overlay", "lexical", "overlay:runbooks/isr-shrink.md#2"),
+        (6, "org-overlay", "lexical", "overlay:runbooks/isr-shrink.md#1"),
+    ]
+
+
+def test_regression_common_words_do_not_push_the_relevant_public_frame_away(v_both):
+    envelope = call(v_both, env.TOOL_LOOKUP_KB, query="retention of log segments", component="kafka", version="4.3.2", limit=6)
+    records = envelope["details"]["records"]
+    assert records[0]["id"] == "synth-kafka-0003" and records[0]["provenance"] == "public-pinned"
+    assert "log segments" in records[0]["title"]
+    assert [(r["rank"], r["provenance"], r["match"], r["id"]) for r in records] == [
+        (1, "public-pinned", "lexical", "synth-kafka-0003"),
+        (2, "public-pinned", "lexical", "synth-kafka-0004"),
+        (3, "public-pinned", "lexical", "synth-kafka-0005"),
+        (4, "public-pinned", "lexical", "synth-kafka-0006"),
+    ]
+    assert envelope["details"]["matches_by_provenance"] == {"org-overlay": 0, "public-pinned": 4}
+
+
+def test_stop_words_are_removed_from_the_query_only():
+    words = ("a an and are as at be by can do does for from has have how i if in into is it its no not of on or should so "
+             "such than that the their then there these this to was we what when where which while who why will with you").split()
+    assert kb_index.STOP_WORDS == frozenset(words) and len(words) == len(set(words))
+    # The index keeps them: a record made of stop words is still counted in the corpus statistics (dl, df).
+    stop_only = _record("p-1", "public-pinned", title="the of", text="to be or not to be")
+    other = _record("p-2", "public-pinned", title="alpha", text="beta")
+    index = Index.build([], [stop_only, other])
+    assert index.search("the of to be", component=None, version=None, limit=5).total == 0
+    assert index.search("alpha the", component=None, version=None, limit=5).total == 1
+    assert "the" in index._postings and "be" in index._postings
+
+
+@pytest.mark.parametrize("query", ["the", "what is the", "how do you do this", "to be or not to be", "THE OF"])
+def test_a_query_of_stop_words_only_is_a_no_match(query, v_both):
+    assert rules(call(v_both, env.TOOL_LOOKUP_KB, query=query)) == ["verifier:rule/kb-no-match"]
+
+
+def test_a_stop_word_query_with_a_symbol_still_matches_by_the_symbol(v_both):
+    envelope = call(v_both, env.TOOL_LOOKUP_KB, query="what is min.insync.replicas", limit=10)
+    assert set(matches(envelope)[:4]) == {"exact-symbol"}
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "min.insync.replicas",  # (a) dot between alphanumerics
+        "NOT_ENOUGH_REPLICAS",  # (a) underscore between alphanumerics
+        "x_y",
+        "KafkaTopic",  # (b) lower-case letter followed by upper-case
+        "logRetentionMs",
+        "--under-replicated-partitions",  # (c) leading -- and an alphanumeric
+        "--verbose",
+        "inspect-isr-status",  # (d) two hyphens, each between alphanumerics
+        "a-b-c",
+    ],
+)
+def test_query_symbol_rules_positive(token):
+    assert kb_index.query_symbols(f"look at {token} now") == (token,)
+    assert kb_index.query_symbols(f"{token}.") == (token,)  # trailing dots are removed
+
+
+@pytest.mark.parametrize("token", ["in-sync", "read-only", "under-replicated", "plain", "Plain", "PLAIN", "--", "-x", "a--b", "-a-", "a-", "_x", "x_", "1-2"])
+def test_query_symbol_rules_negative(token):
+    assert kb_index.query_symbols(f"look at {token} now") == ()
+
+
+def test_a_single_hyphen_word_is_prose_and_does_not_make_an_exact_match(v_both):
+    envelope = call(v_both, env.TOOL_LOOKUP_KB, query="in-sync replicas", limit=10)
+    assert "exact-symbol" not in matches(envelope)
+
+
+def test_determinism_of_the_revised_order(v_both):
+    for query in ("what happens when the in-sync replica set shrinks below min.insync.replicas", "retention of log segments"):
+        first = canonical_json(call(v_both, env.TOOL_LOOKUP_KB, query=query, limit=6))
+        assert canonical_json(call(v_both, env.TOOL_LOOKUP_KB, query=query, limit=6)) == first

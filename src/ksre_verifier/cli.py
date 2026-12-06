@@ -92,7 +92,7 @@ def main(argv: Sequence[str] | None = None, *, self_check: Callable[[], Any] | N
                 return EXIT_SELF_CHECK
         verifier = Verifier(deadline_seconds=args.deadline_ms / 1000.0, kb=kb)
         if kb is not None:
-            log_event("kb-loaded", **kb.log_counts())
+            log_event("kb-loaded", transport=args.transport, **kb.log_counts())
     except Exception:
         log_event("startup-error", level="error", transport=args.transport)
         return EXIT_SELF_CHECK

@@ -41,9 +41,17 @@ assert {MATCH_FILTER, MATCH_SYMPTOM_COLLECTOR, MATCH_EXACT_SYMBOL, MATCH_LEXICAL
 
 _SYMBOL_TOKEN = re.compile(r"[\w.\-]+")
 _LEXICAL_TOKEN = re.compile(r"[A-Za-z0-9]+")
-# A separator directly between two alphanumeric characters (``[^\W_]`` is a Unicode letter or digit).
-_INNER_SEPARATOR = re.compile(r"[^\W_][._\-][^\W_]")
-_CAMEL_CASE = re.compile(r"[a-z][A-Z]")
+# ``[^\W_]`` is a Unicode letter or digit.
+_DOT_OR_UNDERSCORE = re.compile(r"[^\W_][._][^\W_]")  # (a)
+_CAMEL_CASE = re.compile(r"[a-z][A-Z]")  # (b)
+_LEADING_DOUBLE_DASH = re.compile(r"--[^\W_]")  # (c)
+_INNER_HYPHEN = re.compile(r"(?<=[^\W_])-(?=[^\W_])")  # (d), counted: at least two
+
+#: Words that are removed from the lexical terms of a query (never from the index).
+STOP_WORDS: Final = frozenset(
+    "a an and are as at be by can do does for from has have how i if in into is it its no not of on or should so "
+    "such than that the their then there these this to was we what when where which while who why will with you".split()
+)
 
 
 @dataclass(frozen=True)
@@ -68,7 +76,12 @@ def query_symbols(query: str) -> tuple[str, ...]:
     found: dict[str, None] = {}
     for token in _SYMBOL_TOKEN.findall(query):
         symbol = token.rstrip(".")
-        if symbol and (_INNER_SEPARATOR.search(symbol) or _CAMEL_CASE.search(symbol)):
+        if symbol and (
+            _DOT_OR_UNDERSCORE.search(symbol)
+            or _CAMEL_CASE.search(symbol)
+            or _LEADING_DOUBLE_DASH.match(symbol)
+            or len(_INNER_HYPHEN.findall(symbol)) >= 2
+        ):
             found[symbol] = None
     return tuple(found)
 
@@ -240,14 +253,14 @@ class Index:
         return Hits(len(chosen), overlay_count, len(chosen) - overlay_count, top)
 
     def search(self, query: str, *, component: str | None, version: str | None, limit: int) -> Hits:
-        """``lookup_kb``: exact-symbol tier first, then lexical; overlay before public inside a tier."""
+        """``lookup_kb``: exact-symbol tier first (overlay, then score, then id), then lexical (score, then overlay, then id)."""
         exact: set[int] = set()
         for symbol in query_symbols(query):
             for position in self._symbols.get(symbol, ()):
                 if self._admits(position, component, version):
                     exact.add(position)
         terms: dict[int, list[float]] = {}
-        for token in sorted(set(lexical_tokens(query))):
+        for token in sorted(set(lexical_tokens(query)) - STOP_WORDS):
             posting = self._postings.get(token)
             if posting is None:
                 continue
@@ -259,7 +272,7 @@ class Index:
                     terms[position] = [term]
                 else:
                     bucket.append(term)
-        keys: list[tuple[int, int, int, str, int]] = []
+        keys: list[tuple[int, int, int, str, int]] = []  # (tier, first, second, id, position)
         n_overlay = self._n_overlay
         for position in exact.union(terms):
             score = math.fsum(terms[position]) if position in terms else 0.0
@@ -267,10 +280,13 @@ class Index:
             if tier == 1 and not score > 0:
                 continue
             provenance = 0 if position < n_overlay else 1
-            keys.append((tier, provenance, -round(score * 1e9), self._ids[position], position))
+            q = round(score * 1e9)
+            # Tier 0: (provenance, -q, id). Tier 1: (-q, provenance, id).
+            first, second = (provenance, -q) if tier == 0 else (-q, provenance)
+            keys.append((tier, first, second, self._ids[position], position))
         if not keys:
             return _EMPTY
-        overlay_count = sum(1 for key in keys if key[1] == 0)
+        overlay_count = sum(1 for key in keys if key[4] < n_overlay)
         best = heapq.nsmallest(limit, keys)
         top = tuple(
             (self._records[key[4]], MATCH_EXACT_SYMBOL if key[0] == 0 else MATCH_LEXICAL) for key in best
