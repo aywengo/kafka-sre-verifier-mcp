@@ -1,0 +1,28 @@
+- title: Strimzi reconciliation can be paused per resource
+  kind: fact
+  component: strimzi
+  version: "1.3.1"
+  conditions:
+    - A rolling update of a Kafka cluster does not progress
+  required_collectors:
+    - ksre:collector/inspect-resource-ownership
+  body: >-
+    The Strimzi cluster operator skips a resource that carries the pause annotation.
+    Check whether the annotation is set before looking for another cause.
+- title: Log retention on the older 4.2.0 clusters
+  kind: fact
+  component: kafka
+  version: "4.2.0"
+  conditions:
+    - Disk usage on a broker grows faster than expected
+  body: >-
+    On the 4.2.0 clusters the broker deletes old log segments after the time that log.retention.ms
+    sets. Compare it with the retention set on the topic.
+- title: Postmortem of a stuck consumer group after a restart
+  kind: postmortem
+  symptoms:
+    - ksre:symptom/consumer-lag-spike
+  body: |-
+    A consumer group stopped making progress after a rolling restart.
+
+    The cause was a rebalance that never finished. Restarting the slowest member ended it.

@@ -43,7 +43,7 @@ def test_the_record_is_immutable():
         record.source.path = "x"  # type: ignore[misc]
     assert {f.name for f in dataclasses.fields(KbRecord)} == {
         "id", "provenance", "kind", "component", "version", "conditions", "required_collectors", "title", "text",
-        "text_truncated", "source",
+        "text_truncated", "source", "symptoms",
     }
 
 

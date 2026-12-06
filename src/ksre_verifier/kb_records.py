@@ -70,6 +70,9 @@ class KbRecord:
     text: str
     text_truncated: bool
     source: RecordSource
+    #: Symptom ids that the record declares (an overlay record may list them). Never part of a response
+    #: record: ``render_record`` does not emit it, so the JSON shape of contract 4.4 is unchanged.
+    symptoms: tuple[str, ...] = ()
 
 
 def render_record(record: KbRecord, rank: int = PLACEHOLDER_RANK, match: str = PLACEHOLDER_MATCH) -> dict[str, Any]:
