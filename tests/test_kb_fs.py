@@ -268,3 +268,12 @@ def test_a_platform_without_the_flags_is_refused(tmp_path, monkeypatch):
 def test_an_unknown_reason_becomes_a_closed_one():
     assert KbFsError("something else").reason == "read-failed"
     assert str(KbFsError("something else")) == "read-failed"
+
+
+def test_the_hard_timeout_fires_on_a_blocking_open(tmp_path):
+    """Negative control: opening a FIFO for reading without ``O_NONBLOCK`` blocks, and the timeout turns that into a failure."""
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    with pytest.raises(TimeoutError):
+        with hard_timeout(0.5):
+            os.close(os.open(pipe, os.O_RDONLY))

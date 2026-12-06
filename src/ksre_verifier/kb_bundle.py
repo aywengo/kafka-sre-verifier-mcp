@@ -147,12 +147,11 @@ def _non_empty_str(value: object) -> bool:
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
-# The semantic version expression of the reference verifier. ``re.ASCII``: only ASCII digits are digits.
+# The semantic version expression of the reference verifier, unchanged (``\d`` is Unicode ``\d`` there as well).
 _SEMVER = re.compile(
     r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
     r"(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
-    r"(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?",
-    re.ASCII,
+    r"(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?"
 )
 _TOKEN = re.compile(r"[\w.\-]+")
 _FRAMES_NAME = re.compile(r"facts/fact_frames\.([a-z0-9]+)\.jsonl")

@@ -97,9 +97,9 @@ def render_record(record: KbRecord, rank: int = PLACEHOLDER_RANK, match: str = P
     }
 
 
-# A relative POSIX path: printable ASCII without space or backslash, not absolute, not a drive prefix, and
+# A relative POSIX path: printable ASCII (space included) without backslash, not absolute, not a drive prefix, and
 # no empty, ``.`` or ``..`` component.
-_RELATIVE_PATH = r"^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\.{0,2}(?:/|$))[\x21-\x5b\x5d-\x7e]+$(?!\n)"
+_RELATIVE_PATH = r"^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\.{0,2}(?:/|$))[\x20-\x5b\x5d-\x7e]+$(?!\n)"
 # Text without control characters other than line feed and tab.
 _PLAIN_TEXT = r"^[^\x00-\x08\x0b-\x1f\x7f-\x9f]*$(?!\n)"
 _VERSION = r"^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$(?!\n)"

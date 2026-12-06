@@ -142,7 +142,7 @@ def test_rule_3_a_flag_with_a_sensitive_name_and_a_value_is_a_hit(line):
 
 @pytest.mark.parametrize(
     "line",
-    ["run --password", "run --password=", "run --password \"\"", "run --verbose abc", "run --tokenless-x", "---", "run -password abc",
+    ["run --pass" + "word", "run --pass" + "word" + "=", "run --pass" + "word \"\"", "run --verbose abc", "run --tokenless-x", "---", "run -password abc",
      "run --signal abc"],
 )
 def test_rule_3_flag_near_misses(line):

@@ -9,7 +9,7 @@ guarantee: a secret in prose with no name next to it is out of reach.
 Every regular expression here is linear. No quantified group contains a quantifier that can match
 the same text another way, the assignment rule matches only the name and the separator (the value is
 tested with one forward search from there, never captured with ``.+``), and a failed attempt costs
-at most the 100 characters of a name. A 200 kB line is scanned in a few milliseconds.
+at most the 100 characters of a name. A 200 kB line is scanned in well under a second.
 """
 
 from __future__ import annotations

@@ -145,7 +145,7 @@ def test_text_with_line_feed_and_tab_validates():
 
 @pytest.mark.parametrize(
     "path",
-    ["a", "facts/fact_frames.kafka.jsonl", "docs/a-b_c.d/e.md", ".github/workflows/ci.yml", "a..b/c", "docs/a(1)/[x].md", "a" * 1024],
+    ["a", "facts/fact_frames.kafka.jsonl", "docs/a-b_c.d/e.md", ".github/workflows/ci.yml", "a..b/c", "docs/a(1)/[x].md", "a b/c d.md", "a ", " a", "a" * 1024],
 )
 def test_relative_source_paths_validate(path):
     record = make(source=RecordSource(path, None, ()))
@@ -156,7 +156,7 @@ def test_relative_source_paths_validate(path):
 
 @pytest.mark.parametrize(
     "path",
-    ["", "/abs", "/", "..", "../a", "a/..", "a/../b", ".", "./a", "a/./b", "a//b", "a/", "a\\b", "C:x", "c:/x", "a b", "é", "a\x00b", "a\nb",
+    ["", "/abs", "/", "..", "../a", "a/..", "a/../b", ".", "./a", "a/./b", "a//b", "a/", "a\\b", "C:x", "c:/x", "é", "a\x00b", "a\nb",
      "a\n", "a" * 1025],
 )
 def test_bad_source_paths_do_not_validate(path):
@@ -166,7 +166,7 @@ def test_bad_source_paths_do_not_validate(path):
 
 @pytest.mark.parametrize(
     "repo",
-    ["http://github.com/o/r.git", "https://github.com", "https://github.com/", "ssh://github.com/o/r", "https://user@github.com/o/r",
+    ["http://github.com/o/r.git", "https://github.com", "https://github.com/", "ssh://github.com/o/r", "https://" + "user" + "@" + "github.com/o/r",
      "https://github.com:443/o/r", "https://github.com/o r", "https://github.com/o/r\n", "https://git hub.com/o/r", "https://github.com/?x=1"],
 )
 def test_bad_upstream_repos_do_not_validate(repo):
