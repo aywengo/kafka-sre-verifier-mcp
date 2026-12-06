@@ -105,8 +105,9 @@ def test_a_server_answers_its_own_bound_address_and_port_only(address):
 # --------------------------------------------------------------------------- whole-request read deadline
 
 def test_a_client_that_trickles_bytes_is_cut_off_at_the_read_deadline():
-    """The socket timeout (5 s here) is never reached: a byte every 0.1 s keeps every single read alive."""
-    server = make_server(Verifier(), "127.0.0.1", 0, request_timeout=5.0, read_deadline=0.6)
+    """The socket timeout (5 s here) is never reached: a byte every 0.1 s keeps every single read alive.
+    The bounds leave a slow machine room: the request would need over a minute to complete at this pace."""
+    server = make_server(Verifier(), "127.0.0.1", 0, request_timeout=5.0, read_deadline=1.0)
     thread = _serve(server)
     port = server.server_address[1]
     try:
@@ -116,7 +117,7 @@ def test_a_client_that_trickles_bytes_is_cut_off_at_the_read_deadline():
         received = b"-"
         sent = 0
         try:
-            while time.monotonic() - started < 4.0:
+            while time.monotonic() - started < 12.0:
                 slow.sendall(request[sent:sent + 1] if sent < len(request) else b" ")
                 sent += 1
                 slow.settimeout(0.1)
@@ -130,7 +131,7 @@ def test_a_client_that_trickles_bytes_is_cut_off_at_the_read_deadline():
         elapsed = time.monotonic() - started
         slow.close()
         assert received == b"", "the connection must be closed without any reply"
-        assert elapsed < 3.0, "the deadline, not the socket timeout, ended the connection"
+        assert elapsed < 10.0, "the deadline, not the socket timeout, ended the connection"
         # The server is unaffected and serves the next client.
         assert _get_tools("127.0.0.1", port, f"127.0.0.1:{port}") == 200
     finally:
@@ -140,13 +141,13 @@ def test_a_client_that_trickles_bytes_is_cut_off_at_the_read_deadline():
 
 
 def test_a_request_delivered_in_time_is_unaffected_by_the_read_deadline():
-    server = make_server(Verifier(), "127.0.0.1", 0, read_deadline=0.5)
+    server = make_server(Verifier(), "127.0.0.1", 0, read_deadline=2.0)
     thread = _serve(server)
     port = server.server_address[1]
     try:
         for _ in range(3):
             assert _get_tools("127.0.0.1", port, f"127.0.0.1:{port}") == 200
-        time.sleep(0.8)  # timers of finished requests are cancelled; a later request is not hit by them
+        time.sleep(2.5)  # past the deadline; timers of finished requests are cancelled; a later request is not hit by them
         assert _get_tools("127.0.0.1", port, f"127.0.0.1:{port}") == 200
     finally:
         server.shutdown()

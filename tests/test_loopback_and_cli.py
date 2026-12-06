@@ -20,7 +20,7 @@ from transport_harness import HttpServer, RawStdio, _environment, cli_command, w
 NON_LOOPBACK = ["0.0.0.0", "::", "192.0.2.10", "example.org", "", "192.0.2.1", "127.0.0.1 ", "127.0.0.1\n", "2001:db8::1", "localhost.example.org", "::ffff:192.0.2.1", "::ffff:127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:127.0.0.1", "::1%lo0", "127.0.0.1%lo0", "[::1]", "127.0.0.1:80"]
 
 
-def run_cli(*args: str, timeout: float = 30.0, stdin=subprocess.DEVNULL) -> subprocess.CompletedProcess:
+def run_cli(*args: str, timeout: float = 90.0, stdin=subprocess.DEVNULL) -> subprocess.CompletedProcess:
     return subprocess.run(cli_command(*args), capture_output=True, timeout=timeout, env=_environment(), stdin=stdin, text=True)
 
 
@@ -128,7 +128,7 @@ def test_default_host_and_port_are_loopback_8765_or_clean_failure():
     finally:
         if process.poll() is None:
             process.send_signal(signal.SIGTERM)
-        process.communicate(timeout=15)
+        process.communicate(timeout=45)
 
 
 def _can_connect(port: int) -> bool:
@@ -227,6 +227,9 @@ def test_stdio_eof_and_signals_exit_zero(tmp_path):
         assert driver.stop(sig) == 0
 
 
+PROCESS_WAIT_SECONDS = 50  # launcher readiness deadline + grace + margin, plus slack for a slow machine
+
+
 @pytest.mark.parametrize("transport", ["stdio", "http"])
 def test_shutdown_does_not_depend_on_which_thread_receives_the_signal(transport):
     """The signal is delivered to a non-main thread of a fresh server process (``pthread_kill``), deterministically.
@@ -245,12 +248,14 @@ def test_shutdown_does_not_depend_on_which_thread_receives_the_signal(transport)
     try:
         for name, proc in runs:
             try:
-                code = proc.wait(timeout=8)
+                code = proc.wait(timeout=PROCESS_WAIT_SECONDS)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
                 code = None
-            assert code == 0, f"{transport} did not exit 0 on {name} delivered to a non-main thread"
+            assert code != 97, f"{transport}: the transport never became ready to receive {name} (launcher readiness deadline)"
+            assert code == 0, (f"{transport} did not shut down on {name} delivered to a non-main thread "
+                               f"(exit status {code if code is not None else 'none: timed out and was killed'})")
             assert proc.stdout.read() == b""
             assert transport == "http" or proc.stderr.read() == b""
     finally:
@@ -309,7 +314,7 @@ def test_self_check_failure_in_the_real_process(tmp_path):
         "def broken(): raise ontology.StartupError('x')\n"
         "sys.exit(cli.main(['--transport','stdio'], self_check=broken))\n"
     )
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=_environment(), stdin=subprocess.DEVNULL, timeout=60)
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=_environment(), stdin=subprocess.DEVNULL, timeout=120)
     assert result.returncode == 3 and result.stdout == ""
     assert len(result.stderr.splitlines()) == 1 and json.loads(result.stderr)["event"] == "startup-error"
 

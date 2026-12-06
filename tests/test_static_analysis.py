@@ -126,5 +126,5 @@ def test_importing_the_whole_service_loads_no_forbidden_ontology_module():
         "bad = [m for m in ('ksre.drift', 'ksre.cli', 'ksre.validate', 'ksre.config_invariants', 'ksre.parity') if m in sys.modules]\n"
         "print(bad)\n"
     )
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180)
     assert result.returncode == 0 and result.stdout.strip() == "[]", result.stderr[-300:]

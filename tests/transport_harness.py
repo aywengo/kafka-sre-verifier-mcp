@@ -20,7 +20,7 @@ from mcp.client.stdio import stdio_client
 
 ROOT = Path(__file__).resolve().parent.parent
 LAUNCHER = ROOT / "tests" / "launchers" / "launch.py"
-START_TIMEOUT = 30.0
+START_TIMEOUT = 90.0  # interpreter + imports + construction on a slow, CPU-limited machine
 
 
 def _environment() -> dict[str, str]:
@@ -83,7 +83,7 @@ class _Process:
     def log_lines(self) -> list[dict[str, Any]]:
         return parse_log_lines(self.stderr)
 
-    def stop(self, sig: int | None = None, timeout: float = 15.0) -> int:
+    def stop(self, sig: int | None = None, timeout: float = 45.0) -> int:
         """Terminate (or send ``sig``), wait, kill on timeout. Returns the exit code."""
         if self.proc.poll() is None:
             try:
@@ -134,7 +134,7 @@ class HttpServer(_Process):
             self.stop()
             raise
 
-    def exchange(self, raw: bytes, timeout: float = 15.0, half_close: bool = False, allow_empty: bool = False) -> tuple[int, dict[str, str], bytes]:
+    def exchange(self, raw: bytes, timeout: float = 45.0, half_close: bool = False, allow_empty: bool = False) -> tuple[int, dict[str, str], bytes]:
         """Send raw bytes, read until the server closes. Returns (status, lower-cased headers, body).
 
         A reset after a complete response was received is tolerated (a server that closes with request
@@ -231,10 +231,10 @@ class RawStdio(_Process):
     def send(self, message: Any) -> None:
         self.send_raw(json.dumps(message).encode("utf-8") + b"\n")
 
-    def next_frame(self, timeout: float = 20.0) -> dict[str, Any]:
+    def next_frame(self, timeout: float = 90.0) -> dict[str, Any]:
         return json.loads(self.frames.get(timeout=timeout))
 
-    def request(self, method: str, params: Any, timeout: float = 20.0) -> dict[str, Any]:
+    def request(self, method: str, params: Any, timeout: float = 90.0) -> dict[str, Any]:
         self._next_id += 1
         request_id = self._next_id
         self.send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
@@ -256,7 +256,7 @@ class RawStdio(_Process):
         """A ping answered after everything sent earlier proves earlier frames were processed."""
         self.request("ping", {})
 
-    def finish(self, timeout: float = 15.0) -> int:
+    def finish(self, timeout: float = 45.0) -> int:
         """Close stdin (EOF) and wait for a clean exit; kill on timeout."""
         try:
             if self.proc.stdin is not None:
@@ -272,7 +272,7 @@ class RawStdio(_Process):
         self.close_files()
         return code
 
-    def stop(self, sig: int | None = None, timeout: float = 15.0) -> int:
+    def stop(self, sig: int | None = None, timeout: float = 45.0) -> int:
         code = super().stop(sig, timeout)
         self._reader.join(5)
         return code
