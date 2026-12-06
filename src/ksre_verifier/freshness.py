@@ -62,3 +62,15 @@ def prepare_fact(fact: dict[str, Any]) -> dict[str, Any]:
     if observed is not None:
         prepared["observed_at"] = observed.isoformat()
     return prepared
+
+
+def is_fresh(prepared_fact: dict[str, Any], now: datetime) -> bool:
+    """True when a fact from ``prepare_fact`` is not stale at ``now``: parsable and ``0 <= age <= max_age_seconds``.
+
+    The same test the pinned evaluator applies to every fact, on the clamped ``max_age_seconds``.
+    """
+    observed = parse_timestamp(prepared_fact.get("observed_at"))
+    max_age = prepared_fact.get("max_age_seconds", DEFAULT_MAX_AGE)
+    if observed is None or isinstance(max_age, bool) or not isinstance(max_age, (int, float)):
+        return False
+    return 0 <= (now - observed).total_seconds() <= max_age

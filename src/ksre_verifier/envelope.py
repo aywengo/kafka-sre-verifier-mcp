@@ -6,6 +6,7 @@ that payload is a closed object that cannot carry tool-specific fields; those li
 
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any
 
@@ -50,12 +51,13 @@ def build(tool: str, result: dict[str, Any], **details: Any) -> dict[str, Any]:
     if tool == TOOL_UNKNOWN:
         body: dict[str, Any] = {}
     else:
-        body = dict(_PLAN_DETAILS if tool == TOOL_PLAN_DIAGNOSTICS else _CHECK_ACTION_DETAILS)
-        body.update(details)
+        # Fresh containers on every call: no list or dict is shared between envelopes or with module state.
+        body = copy.deepcopy(_PLAN_DETAILS if tool == TOOL_PLAN_DIAGNOSTICS else _CHECK_ACTION_DETAILS)
+        body.update(copy.deepcopy(details))
     return {
         "api_version": API_VERSION,
         "tool": tool,
-        "result": result,
+        "result": copy.deepcopy(result),
         "details": body,
         "ontology": envelope_block(load_pin()),
         "grants_write_authority": False,

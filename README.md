@@ -162,7 +162,7 @@ The service verifies against `kafka-sre-ontology`, pinned to a full commit SHA i
 
 ## Shared fixture suite
 
-[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 131 executable cases with stable ids (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
+[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 141 executable cases with stable ids (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
 
 ## Development
 

@@ -259,6 +259,9 @@ plan_diagnostics (`tool: "plan_diagnostics"`):
 
 For `tool: "unknown"`, `details` is `{}`.
 
+Every envelope (and every descriptor from `Verifier.tools()`) is built from fresh containers: a caller
+that mutates one in place changes no later answer.
+
 Schemas: one self-contained JSON Schema (draft 2020-12, no external `$ref`) per tool for input and
 for output; `additionalProperties: false` on every output object. The ontology verdict schema is
 embedded as its own schema resource (`$id`), so its internal references resolve unchanged. The
@@ -431,6 +434,7 @@ The first matching stage decides; later stages do not run.
 | `expected_ontology_version` mismatch | same | block / repair | same | `ontology-version-mismatch` | unverified | false | same |
 | `expected_bundle_digest` mismatch | same | block / repair | same | `bundle-digest-mismatch` | unverified | false | same |
 | schema-invalid request, unknown action, target kind or verb mismatch, unregistered resource (kind, or kind and `api_group`), ownership unresolved, missing or stale evidence, missing precondition, unknown symptom | MP result | block / repair | MP (once per distinct rule) | the stage name above | unverified | false | none |
+| representations of one observation disagree (before the evaluator is called, 5.2) | MP result | block / repair | MP | `missing-precondition` (subject: the first disagreeing field) | unverified | false | none |
 | precondition failed (`blocked_precondition`) | MP result | block / repair | MP | `precondition-failed` | unverified | false | none |
 | `blocked_by_ownership` from the evaluator | `operation_verdict(on_violation="block_destructive")` | block / block | ownership-violation | the ontology action id | observed | false | none |
 | `requires_approval` from the evaluator | MP result | block / repair | MP | `human-approval-required` | unverified | false | none (`details.requires_human_approval: true`) |
@@ -556,6 +560,42 @@ never constructs or accepts a `BoundApproval`; human approval belongs to the har
 `evaluate_action_preconditions(actions_doc, action_id, all_facts, now, target=ActionTarget(...),
 ownership=clearance, plan_revision="verifier-v1")` receives ALL evidence facts (clamped per 5.4).
 
+**Agreement of representations (before the call).** The evaluator reads some observations from more
+than one field and takes the first available one, so a fact that states two different things can
+look healthy through the first. Before delegating, every PRESENT representation of one observation
+must agree in every evidence fact that is not stale (5.4). This check is deliberately broader than
+what the evaluator reads: it applies to any non-stale fact, whatever the action, the collector, the
+fact's target or the other evidence (also while a required collector is missing). The verifier
+copies no scope or collector logic from the evaluator, so a fact is never skipped because of how
+the evaluator happens to filter, and a contradiction in evidence the evaluator would ignore today
+is still rejected. The only target-dependent rule is the restarting-brokers list, which compares
+against the request target's name.
+
+| observation | representations | agree when |
+|---|---|---|
+| URP | `urp_count`, `under_replicated_partitions` | equal |
+| pod phase | `phase`, `pod_phase` | equal |
+| pod readiness | `containers_ready`, `ready`, `pod_ready`; `ready_containers` with `total_containers` | the flags are equal; `ready_containers <= total_containers`; with both counts the flags equal `ready_containers == total_containers and total_containers > 0` |
+| other brokers restarting | `other_brokers_restarting`, `other_broker_restarting`, `restarting_brokers` | the flags are equal and equal "some listed broker is not the target" |
+| cluster health | `cluster_brokers_healthy`, `cluster_healthy`, `all_brokers_healthy`, `healthy_peers` | equal |
+| partition inventory | `hosted_partition_count`, `partitions` | the count equals the list length |
+| git staging | `git_staged`, `git_commit_staged` | equal |
+| lossless scope | `lossless_rollback_verified`, `patch_scope` | the flag equals `patch_scope == "lossless_operational_annotation"` |
+| broker binding, Kafka-cluster binding (untyped keys) | `broker_id`, `target_broker_id`; `kafka_cluster`, `cluster_name`, each on the fact and in its `target`, `facts` and `payload` objects | equal after `str().strip()` |
+
+Non-stale facts with the same collector id and the same target identity (cluster, namespace,
+kind compared case-insensitively, name, and `api_group` when present) must also agree with each
+other on every observation above; a stale duplicate next to a fresh fact is ignored, as before. A
+disagreement is answered as a precondition that cannot be verified: MP result, rule
+`missing-precondition`, `subject` = the sanitised path of the first disagreeing field
+(`/evidence/<index>/<field>`; untyped keys appear as `*`), `details.missing_collectors: []`,
+`stale_collectors` = catalogue collectors that have only stale facts, `failed_precondition_count: 0`,
+`unverified_precondition_count: 1`. A request that both lacks evidence and contradicts itself gets this
+rule rather than `missing-evidence` (same category and verdict). Observations whose
+alternative representations can only make the evaluator stricter (`restarting`, `degraded`,
+`gitops_managed`, `argo_synced`: `true` wins) and single-representation fields are not compared.
+
+
 | `status` | Result |
 |---|---|
 | `ready_for_execution` | `pass`, claim `observed` |
@@ -564,10 +604,11 @@ ownership=clearance, plan_revision="verifier-v1")` receives ALL evidence facts (
 | `blocked_by_ownership` | `operation_verdict(on_violation="block_destructive")`: `block` on both gate contexts, `ownership-violation`, no `redirect_target`, rule = the action id, claim `observed` |
 | `preconditions_unmet` | MP result with one violation per distinct rule, in this order: `missing-evidence` if `missing_collectors` is non-empty; `stale-evidence` if `stale_collectors` is non-empty; `missing-precondition` if `missing_preconditions` has more entries than `missing_collectors` + `stale_collectors` together (or if neither other rule applies) |
 | `pending_gateway_verification` | MP result, rule `missing-precondition` |
+| (before the call) fresh, in-scope facts whose representations of one observation disagree | MP result, rule `missing-precondition`, `subject` = the first disagreeing field |
 | anything else (`approval_mismatch`, `approval_expired`, unknown) | `fail_closed("malformed-reply")`, rule `evaluation-error` |
 
 Every MP result is block on `tool-execution` and repair on `proposal`, claim `unverified`,
-`quarantined: false`, no `subject`.
+`quarantined: false`, and has no `subject` except the agreement result above.
 
 `stale_collectors` = evaluator `stale_collectors` ∩ catalogue, minus every collector in
 `evidence_present` (a collector with a fresh, accepted fact is not stale even when a stale duplicate of

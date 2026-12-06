@@ -8,8 +8,10 @@ from ksre.actions import ActionTarget, OwnershipClearance
 
 from . import envelope as env
 from . import results
+from . import telemetry
 from .context import Context, EvaluationError
 from .freshness import prepare_fact
+from .sanitize import sanitize_path
 
 PLAN_REVISION = "verifier-v1"
 
@@ -40,6 +42,24 @@ def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> d
         verified_by_gateway=True,
     )
     facts = [prepare_fact(f) for f in args.get("evidence", [])]
+    # Before delegating: representations of one observation must agree in every non-stale fact, whatever the
+    # action, collector or target (``telemetry``). A fact that says two different things is not evidence the
+    # precondition holds; the evaluator takes the first one.
+    disagreement = telemetry.find_disagreement(facts, str(target["name"]).strip(), ctx.now, ont.collectors)
+    if disagreement is not None:
+        return env.missing_precondition(
+            ctx.tool,
+            ctx.gate,
+            "missing-precondition",
+            sanitize_path(ctx.tool, ["evidence", disagreement.index, *disagreement.path]),
+            **{
+                **base,
+                "missing_collectors": [],
+                "stale_collectors": list(disagreement.stale_collectors),
+                "failed_precondition_count": 0,
+                "unverified_precondition_count": 1,
+            },
+        )
     result = ctx.evaluate_action_preconditions(
         ctx.ontology.document("actions"),
         action_id,
