@@ -46,7 +46,7 @@ DEFAULT_DETAILS = {
 def test_the_new_tools_are_appended_after_the_existing_five():
     assert env.TOOLS == (
         "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command",
-        "lookup_fact_frames", "lookup_kb",
+        "lookup_fact_frames", "lookup_kb", "evaluate_risk",
     )
     assert env.KB_TOOLS == NEW_TOOLS
     assert env.PROPOSAL_TOOLS == frozenset({"plan_diagnostics", "lookup_fact_frames", "lookup_kb"})
@@ -163,7 +163,7 @@ def _walk(node: Any):
 
 
 def test_the_schema_files_are_registered_and_present():
-    assert len(SCHEMA_FILES) == 14
+    assert len(SCHEMA_FILES) == 16
     for tool in NEW_TOOLS:
         for kind in ("input", "output"):
             assert f"{tool}.{kind}.json" in SCHEMA_FILES

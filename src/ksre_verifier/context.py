@@ -27,3 +27,4 @@ class Context:
     evaluate_action_preconditions: Callable[..., Any]
     plan_diagnostic_investigation: Callable[..., Any]
     kb: "KnowledgeBase | None" = None
+    judge: Any = None  # an object with ``post_json(payload) -> object``, ``model`` and ``timeout_ms``; ``None`` = off

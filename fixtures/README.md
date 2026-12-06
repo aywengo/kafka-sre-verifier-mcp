@@ -114,3 +114,4 @@ Cases that depend on a transport or an injected evaluator are tested separately:
 bodies, duplicate keys, wrong method or content type, oversize bodies, `Host` header checks,
 malformed MCP frames, `timeout` and `malformed-reply` failure results, and an evaluator that reports `requires_approval`. The equality of `expected_bundle_digest` / `expected_ontology_version` with the pin is tested outside this file, with the pin values read at test time.
 Lookups against a loaded bundle or overlay need local directories, so they are tested in `tests/` on both transports with synthetic fixtures.
+The shared suite still has 248 cases and none for `evaluate_risk`, because its judge-dependent outcomes need a scripted judge; they are covered by the repository's own tests.

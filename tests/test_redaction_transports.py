@@ -45,7 +45,7 @@ def check_log_lines(lines: list[dict]) -> None:
         if "tool" in line:
             assert line["tool"] in {
                 "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command",
-                "lookup_fact_frames", "lookup_kb", "unknown",
+                "lookup_fact_frames", "lookup_kb", "evaluate_risk", "unknown",
             }
         if "codes" in line:
             assert all(isinstance(c, str) and c.replace("-", "").isalpha() for c in line["codes"])
@@ -66,7 +66,7 @@ def shell_fragment_requests(now):
 def sec_expectations():
     out = []
     for case in SEC_CASES:
-        known = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb")
+        known = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb", "evaluate_risk")
         out.append((case["tool"] if known else "unknown", case["expect"]["verdict"],
                     [code.rsplit("/", 1)[1] for code in case["expect"]["violation_codes"]]))
     return out

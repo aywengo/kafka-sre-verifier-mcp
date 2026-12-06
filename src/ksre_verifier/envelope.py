@@ -25,9 +25,10 @@ TOOL_CHECK_MANIFEST = "check_manifest"
 TOOL_CHECK_COMMAND = "check_command"
 TOOL_LOOKUP_FACT_FRAMES = "lookup_fact_frames"
 TOOL_LOOKUP_KB = "lookup_kb"
+TOOL_EVALUATE_RISK = "evaluate_risk"
 PHASE1_TOOLS = (TOOL_CHECK_CONFIG, TOOL_CHECK_MANIFEST, TOOL_CHECK_COMMAND)
 KB_TOOLS = (TOOL_LOOKUP_FACT_FRAMES, TOOL_LOOKUP_KB)
-TOOLS = (TOOL_CHECK_ACTION, TOOL_PLAN_DIAGNOSTICS, *PHASE1_TOOLS, *KB_TOOLS)
+TOOLS = (TOOL_CHECK_ACTION, TOOL_PLAN_DIAGNOSTICS, *PHASE1_TOOLS, *KB_TOOLS, TOOL_EVALUATE_RISK)
 #: Tools that are always evaluated in the ``proposal`` gate context: they read knowledge and decide nothing
 #: about an action, and they take no ``gate_context``.
 PROPOSAL_TOOLS = frozenset({TOOL_PLAN_DIAGNOSTICS, *KB_TOOLS})
@@ -57,6 +58,20 @@ _KB_DETAILS: dict[str, Any] = {
     "matches_by_provenance": {"org-overlay": 0, "public-pinned": 0},
     "truncated": False,
 }
+#: Details of ``evaluate_risk`` before the handler has decided anything (static, transport and internal-error envelopes).
+_RISK_DETAILS: dict[str, Any] = {
+    "judge": {
+        "enabled": False,
+        "status": "not-evaluated",
+        "called": False,
+        "impact": None,
+        "verdict": None,
+        "failure": None,
+        "fail_safe": None,
+        "requires_human_confirmation": False,
+        "advisory": None,
+    }
+}
 
 
 def _phase1_details() -> dict[str, Any]:
@@ -83,6 +98,8 @@ def build(tool: str, result: dict[str, Any], **details: Any) -> dict[str, Any]:
             body = copy.deepcopy(_KB_DETAILS)
         elif tool == TOOL_CHECK_ACTION:
             body = copy.deepcopy(_CHECK_ACTION_DETAILS)
+        elif tool == TOOL_EVALUATE_RISK:
+            body = copy.deepcopy(_RISK_DETAILS)
         else:
             raise ValueError("unknown tool")
         body.update(copy.deepcopy(details))
@@ -165,12 +182,31 @@ def output_schema_tool(tool: str) -> str:
     raise ValueError("unknown tool")
 
 
+def _valid_risk_result(env: dict[str, Any], result: dict[str, Any]) -> bool:
+    """The ``evaluate_risk`` rules: the final verdict is what the judge action gives (ontology R3), a pass is clean,
+    an escalate is never unverified, and the details say a person must confirm exactly when the verdict is escalate."""
+    judge = result.get("judge")
+    action = judge["action"] if judge is not None else None
+    if result["verdict"] != verdicts.apply_judge(result["deterministic_verdict"], action):
+        return False
+    claim_status = result.get("claim_status")
+    if result["verdict"] == "pass" and (claim_status == "unverified" or result["violations"]):
+        return False
+    if result["verdict"] == "escalate" and claim_status == "unverified":
+        return False
+    if env["details"]["judge"]["requires_human_confirmation"] is not (result["verdict"] == "escalate"):
+        return False
+    return env["grants_write_authority"] is False and result["verdict"] in VERDICTS
+
+
 def validate_envelope(env: Any) -> bool:
     """True when ``env`` validates against its output schema and the ontology's payload rules.
 
     Checks: the output schema; ``check_payload(result, expected_digest=pin)``;
     ``resolve_reply(result, result.gate_context, expected_digest=pin) == result``; the final
     verdict equals the deterministic one; a ``pass`` has no violations and is not unverified.
+    A deterministic tool's result carries no ``judge`` and no ``claims``. For ``evaluate_risk`` the final verdict
+    instead follows from the judge action (``apply_judge``), and ``claim_status`` may be absent.
     """
     try:
         if not isinstance(env, dict):
@@ -186,9 +222,11 @@ def validate_envelope(env: Any) -> bool:
             return False
         if verdicts.resolve_reply(result, result["gate_context"], expected_digest=digest) != result:
             return False
-        if result["verdict"] != result["deterministic_verdict"] or result["bundle_digest"] != digest:
+        if result["bundle_digest"] != digest or result["contract_version"] != verdicts.contract_version():
             return False
-        if result["contract_version"] != verdicts.contract_version():
+        if tool == TOOL_EVALUATE_RISK:
+            return _valid_risk_result(env, result)
+        if "judge" in result or "claims" in result or result["verdict"] != result["deterministic_verdict"]:
             return False
         if result["verdict"] == "pass" and (result["claim_status"] == "unverified" or result["violations"]):
             return False

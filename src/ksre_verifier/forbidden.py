@@ -153,7 +153,7 @@ def shell_fragment_path(arguments: Any, yaml_exempt: bool = False, full_evidence
     which the caller sets for ``check_manifest`` alone. Without it the value is scanned like any string.
 
     The observation scope above applies to a top-level ``evidence`` value of every tool, except when
-    ``full_evidence`` is true, which the caller sets for the two lookup tools (they take no evidence): there
+    ``full_evidence`` is true, which the caller sets for the two lookup tools and ``evaluate_risk`` (they take no evidence): there
     ``evidence`` is an unexpected member and is scanned in full like any other value.
     """
     if not isinstance(arguments, dict):

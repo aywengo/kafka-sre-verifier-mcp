@@ -2,9 +2,11 @@
 
 This document specifies the request and response contract of the verification service, the
 verdict precedence it applies, and the ontology pin it is evaluated against. Both transports
-(stdio MCP and loopback HTTP) implement exactly this contract. Seven tools are specified: five
-verification tools and two knowledge-base lookup tools (sections 2.7, 2.8, 5.5 and 12). The shared fixture suite in
-`fixtures/v1/cases.json` holds executable examples of every rule here.
+(stdio MCP and loopback HTTP) implement exactly this contract. Eight tools are specified: five
+verification tools, two knowledge-base lookup tools (sections 2.7, 2.8, 5.5 and 12) and one optional,
+strictly secondary risk evaluator, `evaluate_risk` (sections 2.9 and 13). The shared fixture suite in
+`fixtures/v1/cases.json` holds executable examples of every rule here except those of `evaluate_risk`
+(section 10).
 
 Every rule below was checked against the behaviour of the pinned ontology package (`ksre` 0.3.0,
 the merged, not yet released commit and its published bundle digest recorded in
@@ -14,14 +16,30 @@ document says how the service uses them and never restates them as its own vocab
 
 ## 0. Non-negotiable properties
 
-- P1. The service holds no credentials, opens no outbound connections, spawns no subprocesses,
-  writes no files, and runs no cluster command. Apart from the two lookup tools (P9), it only
-  evaluates the JSON it is given against the pinned ontology. The only files it reads outside its own
-  package are the directories named by `--bundle-dir` and `--overlay-dir`, once, at startup (P9).
+- P1. The service holds no credentials, spawns no subprocesses, writes no files, and runs no
+  cluster command. By default no outbound connection is possible: the one module that can open one
+  (`judge_loopback`) is not imported. With `--enable-risk-judge` (section 13.2) exactly that module may
+  open a connection, only to a loopback address, only inside an `evaluate_risk` call that reaches the
+  judge stage (section 13.4), and never at startup. Apart from the two lookup tools (P9) and
+  `evaluate_risk`, it only evaluates the JSON it is given against the pinned ontology. The only files
+  it reads outside its own package are the directories named by `--bundle-dir` and `--overlay-dir`,
+  once, at startup (P9). How far the tests can prove the single outbound module is stated in section 10
+  (last limitation).
 - P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate`. `check_action`,
   `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate` (section 10).
   `check_config` emits `escalate` only when a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`.
-  `unverified` is never a verdict; it exists only as a value of `result.claim_status`.
+  `evaluate_risk` emits `escalate` only when the judge says `escalate`, when a review that was due
+  could not be completed on a high-impact proposal, or when the `deterministic_result` it was given is
+  itself an `escalate` that it returns unchanged (section 13.8). Its monotonicity guarantee is exactly
+  this (13.7): for a valid `deterministic_result` the verdict is never lowered; a `deterministic_result`
+  that is not `pass` is returned unchanged only when the call reaches the handler with the judge enabled
+  and the result is valid, and in every other case (an earlier stage answers, the judge is disabled so
+  the join is returned, the result is invalid) the answer is a different result whose verdict is never
+  lower; for any request the verdict is never below `block` when the
+  `verdict` or `deterministic_verdict` of its `deterministic_result` is exactly the string `block`
+  (the block floor, which also holds for every fail-closed answer).
+  `unverified` is never a verdict; it exists only as a value of `result.claim_status`. The word
+  `unverified-judge` (section 13.8) is a note on a result, not a claim status and not a verdict.
 - P3. Every response has `grants_write_authority: false` (schema `const`).
 - P4. No response body and no log line contains text taken from the request, with one exception:
   identifiers that the service has matched against the pinned ontology (a known action id, a known
@@ -35,9 +53,19 @@ document says how the service uses them and never restates them as its own vocab
   values, no URL path or query, no unknown tool name, no exception text, no
   JSON-schema validator message (they embed the offending instance), no free text produced by
   `ksre` (its messages interpolate request values with `repr`). All `message` strings are static
-  text chosen by the service or by the ontology helper that built the result.
+  text chosen by the service or by the ontology helper that built the result. The one exception is
+  `evaluate_risk`: its `result` is the caller's `deterministic_result` passed through after the secret
+  scan and the shell-fragment check, so `violations[].message`, `subject`, `redirect_target`, `claims`
+  and every other member of it are text of the caller's input, and
+  `details.judge.advisory.rationale` is filtered judge text that may quote the proposal (13.9, 13.11).
+  Log lines still contain none of it.
 - P5. Fail closed: anything the service cannot evaluate yields a verdict that does not permit
-  execution. There is no code path that returns `pass` by default.
+  execution. There is no code path that returns `pass` by default. The one deliberate exception is
+  `evaluate_risk` on a proposal gate: when the judge fails on a valid, declared read-only-advice
+  proposal, the deterministic `pass` is kept and annotated `unverified-judge` (13.8). A fail-closed
+  answer of `evaluate_risk` is `block` on `tool-execution` and `repair` on `proposal`, `escalate` when the
+  judge failed on a high-impact proposal, and `block` whenever the `verdict` or the `deterministic_verdict` of
+  the input's `deterministic_result` is exactly `block` (the block floor reads both members).
 - P6. Both transports call one function, `Verifier.evaluate(tool_name, arguments) -> dict`, which
   owns every rule in sections 4-7 and 12 including the deadline. Transports contain no verdict logic (the
   HTTP transport only maps a finished result to a status code, section 8).
@@ -46,7 +74,7 @@ document says how the service uses them and never restates them as its own vocab
 - P8. Trust model: the service validates the consistency and freshness of the evidence it is
   given; it cannot authenticate it. Evidence is supplied by the harness from read-only collectors.
   A `pass` means "the deterministic checks hold for the supplied evidence", nothing more. For the
-  lookup tools the trust model is stated in section 6 and section 12.
+  lookup tools the trust model is stated in section 6 and section 12; for `evaluate_risk` in section 13.11.
 - P9. Knowledge base. The two lookup tools read a knowledge base that the process loads once, at
   startup, from at most two local directories (`--bundle-dir`, `--overlay-dir`). The knowledge base
   is strictly local: loading and lookups make no network call and no write, and no request reads a
@@ -68,6 +96,7 @@ document says how the service uses them and never restates them as its own vocab
 | `check_command`    | `POST /v1/check-command`    |
 | `lookup_fact_frames` | `POST /v1/lookup-fact-frames` |
 | `lookup_kb`        | `POST /v1/lookup-kb`        |
+| `evaluate_risk`    | `POST /v1/evaluate-risk`    |
 
 `GET /v1/tools` returns `{"api_version": "1", "tools": [{"name", "description",
 "inputSchema", "outputSchema"}, ...], "ontology": {...}}` (the `ontology` block is the one of
@@ -81,6 +110,11 @@ they do not implement `kubectl --dry-run=server`.
 an action. Both are registered on both transports and listed by `tools/list` and `GET /v1/tools`
 whether or not a knowledge base is loaded; without one they answer `kb-not-loaded` (5.5). Their gate
 context is always `proposal`.
+
+`evaluate_risk` is an optional, strictly secondary review of a proposal that a deterministic tool has
+already evaluated (section 13). It is registered on both transports and listed by `tools/list` and
+`GET /v1/tools` whether or not a judge is enabled; without one it answers `judge-not-enabled` (13.8).
+Its gate context is the request's own `gate_context`, as for `check_action`.
 
 `check_action` is for proposed mutations. Read-only collector calls are not vouched for by it
 (a verb-only read ends in `unknown-action`); harness hooks should not route reads to it.
@@ -283,6 +317,48 @@ therefore a `block` with the shell-fragment rule (4.2), and a query that holds a
 (4.1) is a `block` with the credential rule. That is deliberate. A query that needs one of those
 characters cannot be asked.
 
+### 2.9 evaluate_risk
+
+```json
+{
+  "api_version": "1",
+  "gate_context": "proposal",
+  "deterministic_result": {"...": "one ontology verdict payload, without a judge member"},
+  "proposal": {"kind": "mutation", "summary": "Restart broker 0 of cluster c.",
+               "action_id": "ksre:action/restart-broker",
+               "target": {"kind": "Pod", "name": "broker-0", "namespace": "kafka"},
+               "steps": ["Check the in-sync replica count.", "Delete the pod."]},
+  "context": {"notes": ["A rolling upgrade finished an hour ago."],
+              "telemetry": [{"name": "urp_count", "value": 0}]}
+}
+```
+
+No other top-level members besides those in the table.
+
+| Member | Rule |
+|---|---|
+| `api_version` (required) | only the string `"1"` |
+| `gate_context` (required) | `tool-execution` or `proposal`; it has no default, so a missing or invalid value fails the schema (`malformed-payload`) and is answered on `tool-execution` (ontology rule R8) |
+| `deterministic_result` (required) | one ontology verdict payload: the pinned `schema/verdict.schema.json` without its `judge` member (`claims` stays allowed). A payload that carries a `judge` member fails the schema, because the input must be a result that no secondary evaluator has acted on |
+| `proposal` (required) | closed object, below |
+| `proposal.kind` (required) | `tool-call`, `mutation` or `read-only-advice` |
+| `proposal.summary` (required) | string, 1..2000 characters, none of the characters U+0000 to U+0008, U+000B to U+001F and U+007F to U+009F (pattern `^[^\x00-\x08\x0b-\x1f\x7f-\x9f]*$`) |
+| `proposal.action_id` | `^ksre:action/[a-z0-9][a-z0-9-]{0,100}$` |
+| `proposal.target` | closed object; optional `kind`, `name`, `namespace`, each NAME |
+| `proposal.steps` | array of at most 20 strings, each 1..500 characters, same character rule as `summary` |
+| `context` | closed object, optional |
+| `context.notes` | array of at most 20 strings, each 1..1000 characters, same character rule |
+| `context.telemetry` | array of at most 50 objects; each has required `name` (string, 1..128 characters, same character rule) and `value` (a string of 0..256 characters with the same character rule, a number or a boolean), and optional `observed_at` (string, 1..64 characters, same character rule; it is text and is not parsed as a timestamp) |
+| `expected_ontology_version`, `expected_bundle_digest` | as in 2.1 (stage 7) |
+
+`proposal` and `context` text passes the common stages 3 and 4 like every argument, so does
+`deterministic_result`: the whole request is scanned, every key and every string value, with no
+exemption and no evidence scope (a top-level `evidence` member is an unexpected member and is scanned
+in full). Text that holds `;`, `&`, `|`, a backtick, `<`, `>`, `$`, a carriage return or a line feed is
+a `block` with the shell-fragment rule (4.2), and text that holds a credential shape (4.1) is a `block`
+with the credential rule. In both cases nothing is sent to a judge (13.4). A proposal that needs one of
+those characters cannot be reviewed. A tab is the only control character a string member may carry.
+
 ## 3. Responses
 
 Every tool returns one JSON object (the "envelope"). Envelopes are deterministic: no timestamps, no
@@ -308,7 +384,7 @@ fields; tool-specific data lives in `details` and is never part of the verdict.
 | Field | Type | Notes |
 |---|---|---|
 | `api_version` | `"1"` | the wire version of this service |
-| `tool` | `"check_action"`, `"plan_diagnostics"`, `"check_config"`, `"check_manifest"`, `"check_command"`, `"lookup_fact_frames"`, `"lookup_kb"`, or `"unknown"` | `unknown` only for an unknown tool |
+| `tool` | `"check_action"`, `"plan_diagnostics"`, `"check_config"`, `"check_manifest"`, `"check_command"`, `"lookup_fact_frames"`, `"lookup_kb"`, `"evaluate_risk"`, or `"unknown"` | `unknown` only for an unknown tool |
 | `result` | ontology verdict payload | 3.1 |
 | `details` | object | 3.2; `{}` when `tool` is `unknown` |
 | `ontology` | `{package, repository, version, git_commit, release_tag, bundle_digest, pin_status}` | the pin file |
@@ -318,19 +394,24 @@ fields; tool-specific data lives in `details` and is never part of the verdict.
 
 The shape is the pinned ontology's `schema/verdict.schema.json`; the service's output schemas
 inline that file at descriptor-build time (read from the installed package, so they cannot drift)
-and narrow it only where this service is stricter: `claims` and `judge` are absent (this service
-has no judge and makes no claims) and `bundle_digest`, `claim_status` and `quarantined` are
-required. Every `result` carries:
+and narrow it only where this service is stricter: for the seven deterministic tools `claims` and
+`judge` are absent (they have no judge and make no claims) and `bundle_digest`, `claim_status` and
+`quarantined` are required. The `result` of `evaluate_risk` keeps the complete ontology schema: it may
+carry `judge` and `claims`, and it requires only `bundle_digest` in addition to the ontology's own
+required members, so it may lack `claim_status` and `quarantined` (a `deterministic_result` that was
+passed through may lack them, for example the output of `ksre.verdicts.combine_results`). Every
+`result` carries:
 
 | Member | Value |
 |---|---|
 | `contract_version` | `ksre.verdicts.contract_version()` (the ontology contract version, `"0.3.0"`; not `api_version`) |
 | `bundle_digest` | the pinned digest |
 | `gate_context` | `tool-execution` or `proposal` |
-| `deterministic_verdict`, `verdict` | one of `pass`, `repair`, `block`, `escalate`; always equal |
+| `deterministic_verdict`, `verdict` | one of `pass`, `repair`, `block`, `escalate`; always equal, except in an `evaluate_risk` result with a `judge` of action `escalate`, where `deterministic_verdict` is `pass` and `verdict` is `escalate` (ontology rule R3) |
 | `violations` | array of violations (below); empty for `pass` |
-| `claim_status` | `observed`, `cited` or `unverified` (section 6) |
-| `quarantined` | boolean (section 5) |
+| `claim_status` | `observed`, `cited` or `unverified` (section 6); for `evaluate_risk` possibly absent |
+| `quarantined` | boolean (section 5); for `evaluate_risk` possibly absent |
+| `judge` | `evaluate_risk` only, and only when the judge acted: `{"action": "annotate" or "escalate", "note": ...}` (13.7, 13.8); absent for every other tool |
 | `failure_mode` | present only for failure results: `unknown-schema-or-version`, `malformed-reply` or `timeout` |
 
 Violation object: `code` and `category` (both the full id of one of the ontology's violation
@@ -475,6 +556,9 @@ Every record is validated against its output subschema when the knowledge base i
 that cannot be served is refused at load time (12.2, 12.5), so a lookup cannot fail its own output
 schema because of knowledge-base content.
 
+evaluate_risk (`tool: "evaluate_risk"`): `details` is `{"judge": {...}}`, a closed object whose members
+are all always present (13.9). It carries no timing, no model name and no URL.
+
 For `tool: "unknown"`, `details` is `{}`.
 
 Every envelope (and every descriptor from `Verifier.tools()`) is built from fresh containers: a caller
@@ -583,10 +667,12 @@ for `check_action` when the raw object has a string `action.verb` (compared lowe
   - every string value under any other top-level key, except inside the evidence facts described
     next.
 
-  The evidence scope applies to a top-level `evidence` of every tool except the two lookup tools.
-  They take no evidence, so for `lookup_fact_frames` and `lookup_kb` an `evidence` member is an
-  unexpected member like any other: its keys and all of its string values are scanned in full, and
-  a fragment in it is answered `shell-fragment` before the schema would reject it.
+  The evidence scope applies to a top-level `evidence` of every tool except the two lookup tools and
+  `evaluate_risk`. They take no evidence, so for `lookup_fact_frames`, `lookup_kb` and `evaluate_risk` an
+  `evidence` member is an unexpected member like any other: its keys and all of its string values are
+  scanned in full, and a fragment in it is answered `shell-fragment` before the schema would reject it.
+  For `evaluate_risk` every string value of `proposal`, `context` and `deterministic_result` is in the
+  scope above (they are values under other top-level keys).
 
   Not applied to string values elsewhere in an evidence fact: telemetry fields, the other members of
   `ownership_observation` (`git_source`, `gitops_application`, ...) and free text. That is
@@ -628,7 +714,9 @@ redirect that would also match is never returned (ontology rule R6, binding prec
 
 Only `pass` permits execution. `repair` and `block` never permit execution. `check_action`,
 `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate` (section 10). A lookup
-`pass` returns records; it is not an execution permit for anything (section 6). `check_config` emits `escalate` only when
+`pass` returns records; it is not an execution permit for anything (section 6). An `evaluate_risk`
+`pass` is the `pass` of the deterministic result it was given, kept after a review; it is not an
+execution permit either (13.11). `check_config` emits `escalate` only when
 a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`
 (section 0, P2). An `escalate` result does not permit execution.
 
@@ -667,6 +755,7 @@ The first matching stage decides; later stages do not run.
 | 11 | action | verb-only request (no `action.id`) that survived stage 10 | `unknown-action` |
 | 12 | preconditions | 5.2 | |
 | 13 | knowledge base | `lookup_fact_frames` and `lookup_kb` after stage 7: the evaluation order of 5.5 | `kb-not-loaded`, `kb-bundle-mismatch`, `unknown-symptom`, `unsupported-kb-version`, `kb-no-match` |
+| 14 | risk evaluator | `evaluate_risk` after stage 7: the handler steps of 13.4 | `judge-not-enabled`, `deterministic-result-invalid`, or a result built from the input (13.7) |
 | any | deadline | evaluation exceeded the deadline (default 2000 ms) | `evaluation-timeout` |
 | any | internal | unexpected exception, unknown ontology status/reason, envelope or result self-check failure | `evaluation-error` |
 
@@ -696,6 +785,11 @@ The first matching stage decides; later stages do not run.
 | lookup tool, `version` not supported for `component` | MP result | n/a / repair | MP | `unsupported-kb-version` (subject `/version`) | unverified | false | none |
 | lookup tool, no record matches | MP result | n/a / repair | MP | `kb-no-match` | unverified | false | none |
 | lookup tool success | `operation_verdict` (nothing violated), gate context `proposal` | n/a / pass | none | none | cited | false | none |
+| `evaluate_risk`, judge not enabled (13.8) | `combine_results` of a valid input and the MP result; otherwise the MP result alone | strictest of the input's verdict and block (te) / repair (pr) | MP, joined with the categories of the input | `judge-not-enabled`, joined with the input's rules | unverified | false, or true on a proposal when the input was quarantined | none, or the input's own |
+| `evaluate_risk`, the input is not valid for the gate (13.8) | `fail_closed(mode)` | block / repair | the category of the mode | `deterministic-result-invalid` | unverified | false / true on `malformed-reply` | `malformed-reply` or `unknown-schema-or-version` |
+| `evaluate_risk`, judge enabled and input valid, and the input not a `pass` or the judge answered `pass` | the input, unchanged | the input's | the input's | the input's | the input's | the input's | the input's |
+| `evaluate_risk`, judge answered `warn`, or could not be completed on a read-only-advice proposal | the input plus `judge` (`annotate`) | the input's verdict (`pass`) | none | none | the input's | the input's | none |
+| `evaluate_risk`, judge answered `escalate`, or could not be completed on a high-impact proposal | the input plus `judge` (`escalate`) | escalate / escalate | none | none | the input's | the input's | none |
 | pass (`ready_for_execution`) | `operation_verdict` (nothing violated) | pass / pass | none | none | observed | false | none |
 | plan_diagnostics success | same, gate context `proposal` | pass | none | none | cited | false | none |
 
@@ -1070,6 +1164,13 @@ response.
 - `unverified`: everything else (all fail-closed results, all missing-precondition results, a
   secret in the arguments).
 - `inferred`: reserved; not emitted in v1.
+- `evaluate_risk` passes the `claim_status` of its `deterministic_result` through unchanged, or has none
+  when the input had none. It never sets `unverified` on a `pass` or an `escalate` (ontology rules
+  `ksre:claim-evidence-status/R2` and `R5`: a result whose claim status is `unverified` is at least
+  `repair` on a proposal and `block` on `tool-execution`, and never `pass` or `escalate`). A review that
+  could not be completed is therefore not a claim status: it is the note `unverified-judge` or
+  `judge-unavailable` in `result.judge` and the status words of `details.judge` (13.8, 13.9). The
+  `unverified` claim of `judge-not-enabled` and `deterministic-result-invalid` results is the ordinary one.
 - Ontology rules enforced by `check_payload`: a missing-precondition violation requires
   `unverified` and at least `block` (te) / `repair` (pr); `pass` carries no violation and is never
   `unverified`; `quarantined` is true only on a proposal, with `unverified`, a non-`pass` verdict
@@ -1122,6 +1223,16 @@ HTTP:
   `result.failure_mode` is `timeout`; 500 when it is `malformed-reply`. Clients decide on
   `result.verdict`, never on the status code, and must treat a missing or unparsable reply as
   fail-closed themselves.
+- Status of `evaluate_risk`: an envelope that the `evaluate_risk` handler produced (every envelope whose
+  `details.judge.status` is not `not-evaluated`, 13.9) is always 200, whatever its rules and
+  `failure_mode` are: a `deterministic_result` that is passed through keeps its own rules and failure
+  mode, and those are not the status of this call, and `judge-not-enabled` and
+  `deterministic-result-invalid` are 200 verdicts. An envelope made before or outside the handler
+  (`not-evaluated`: a stage 2 to 7 result, `payload-too-large`, `evaluation-timeout`, `evaluation-error`)
+  takes the statuses above: 413, 504 for `timeout`, 500 for `malformed-reply`, else 200.
+- The HTTP server runs one thread per connection, so a request that waits for a judge (13.10) delays no
+  other request. The whole-request read deadline below ends when the request has been read, so it does not
+  cut a judge call.
 - The stdlib server's `send_error`, `log_message`, `log_request`, `log_error` are all overridden:
   no HTML error pages, no request line, path, query, header, or method text anywhere.
 - Additional behaviour of the HTTP transport (implementation notes that are part of the contract):
@@ -1232,7 +1343,8 @@ and `port` are the real bound address, and `ontology_commit_verified` is `true` 
 ontology distribution records the pinned git commit and `false` when it records none, section 9),
 `startup-error` and `kb-loaded`. Standard-library `logging` output from dependencies is
 disabled process-wide (`logging.disable(logging.CRITICAL)` plus no handlers), and `warnings` are
-silenced, so that no SDK message containing request data can be printed.
+silenced, so that no SDK message containing request data can be printed. `evaluate_risk` adds no event and
+no key: `tool` can be `"evaluate_risk"`, and no judge URL, model name, request or reply text is logged.
 
 ### 8.1 Knowledge-base flags and startup
 
@@ -1262,6 +1374,14 @@ starts. The knowledge base is passed to `Verifier.evaluate` and is read-only fro
   `kb_overlay_refused_malformed`, `kb_overlay_refused_entry`. A count that does not apply is `0`.
   The line is written for both transports. The HTTP `listening` line follows it.
 - `lookup_fact_frames` and `lookup_kb` are registered whether or not a knowledge base is loaded.
+
+### 8.2 Risk-judge flags
+
+Four optional flags are valid with both transports: `--enable-risk-judge`, `--judge-url`,
+`--judge-model` and `--judge-timeout-ms`. Their meaning, validation and exit codes are in 13.2. Without
+`--enable-risk-judge` the process behaves exactly as before, makes no outbound connection, and
+`evaluate_risk` answers `judge-not-enabled`. `evaluate_risk` is registered whether or not the judge is
+enabled.
 
 ## 9. Ontology pin
 
@@ -1387,6 +1507,27 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
 - Shared fixture coverage of the lookup tools is limited to what a server started without a
   knowledge base answers (`kb-not-loaded`, schema violations, the shell-fragment and secret blocks).
   Loaded behaviour is tested in `tests/` with synthetic fixtures, on both transports.
+- The shared fixture suite has no case for `evaluate_risk`: its judge-dependent outcomes need a scripted
+  judge. They are tested in `tests/` with a fake judge on a loopback socket, on both transports.
+- The quality of a judge is not evaluated by this service or by its tests. The service sends a fixed
+  rubric and parses the reply; it does not choose, ship or measure a model. A judge reply is accepted
+  only as one bare JSON object of the shape of 13.6: a code fence or any text around the object is a
+  malformed reply, which on a high-impact proposal is an `escalate` (13.8).
+- The judge can only keep a verdict or raise `pass` to `escalate`. A proposal that the deterministic tools
+  pass and that the judge misjudges as harmless stays a `pass`.
+- `evaluate_risk` trusts its `deterministic_result` only as far as the ontology payload check goes and does
+  not bind it to the `proposal` (13.11).
+- The `[::1]` form of the judge URL is accepted by the grammar of 13.3, and tests check the grammar, but no
+  test connects to an IPv6 listener.
+- A request that needs a character of the shell-fragment set (4.2) in `proposal`, `context` or
+  `deterministic_result` cannot be reviewed (2.9).
+- That one module opens an outbound connection (P1, 13.2) is a statement about the code. It is enforced
+  statically, by per-file module bans (network, TLS, process, foreign-call, `asyncio` and `anyio` outside the stdio
+  transport, among others) and by banning literal references to connection-opening names (attribute, import,
+  plain name; also strings in the stdio transport), and at run time by an audit of the default and of the
+  judge-enabled configuration over a fixed set of calls. A dynamic lookup (an attribute name computed at run
+  time), a foreign-function call or a socket object reached through another module's attribute is not
+  detectable by the static test.
 
 ## 11. Implementation notes that are part of the contract
 
@@ -1752,3 +1893,315 @@ the stdio pipe or on the loopback listener. It is never written to a log line, a
 connection. Any local process that can reach the loopback port can send a lookup request and read it,
 and the service does not authenticate the caller (section 8, P7). A deployment that cannot accept
 that must not load an overlay on the HTTP transport.
+
+## 13. Secondary risk evaluator
+
+### 13.1 Purpose and position
+
+`evaluate_risk` is an optional semantic review of a proposal by a model (the "judge") behind an
+OpenAI-compatible chat-completions endpoint on the same machine. It is strictly secondary. The
+deterministic tools decide first and stay the blocking layer. `evaluate_risk` does
+not run them: the caller passes the result of one of them as `deterministic_result` together with the
+proposal it was about. The input is any valid ontology verdict payload for the call's gate: the results
+of the lookup tools and combined results (`combine_results`) are valid inputs as much as those of
+sections 2.1 to 2.6. The judge is asked only when that result is a valid `pass` for the call's gate
+(13.4). The judge can annotate a result and can raise `pass` to `escalate`. It cannot lower any verdict,
+and it cannot set `repair` or `block` (13.7). The tool is off by default (13.2).
+
+### 13.2 Enabling
+
+The judge is enabled by flags, valid with both transports:
+
+| Flag | Meaning |
+|---|---|
+| `--enable-risk-judge` | switch without a value; turns the judge on |
+| `--judge-url <url>` | required with `--enable-risk-judge`; the base URL of the endpoint (grammar in 13.3) |
+| `--judge-model <name>` | required with `--enable-risk-judge`; sent as `model`; 1..200 characters matching `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$` |
+| `--judge-timeout-ms <integer>` | optional; the total time allowed for one judge call, 50..30000, default 2000 |
+
+Validation. No flag value is echoed or logged.
+
+- A `--judge-url`, `--judge-model` or `--judge-timeout-ms` without `--enable-risk-judge` is a usage error
+  (exit code 2, `usage error: see --help`).
+- `--enable-risk-judge` without `--judge-url` or without `--judge-model` is a usage error.
+- A timeout outside 50..30000, a non-integer timeout and a model name that does not match the pattern are
+  usage errors.
+- A URL that does not match the grammar of 13.3 ends the process with exit code 2 and the static text
+  `refusing to start: the judge URL must be a plain http loopback URL`.
+
+Without `--enable-risk-judge` the module that opens connections is never imported, no judge client
+exists, and the process cannot open an outbound connection (P1). With it the client is created and
+validated at startup and no connection is opened then: the first connection happens inside an
+`evaluate_risk` call that reaches the judge stage (13.4); the limit of what the tests prove about this is
+stated in section 10. No other tool ever uses the judge. The
+`listening` and `kb-loaded` log lines are unchanged and carry nothing about the judge.
+
+### 13.3 The loopback client
+
+One module, `ksre_verifier/judge_loopback.py`, opens the connection. It POSTs one JSON body to
+`<base>/chat/completions` and returns the parsed reply. The rules:
+
+| Topic | Rule |
+|---|---|
+| URL | `http://`, then a host that is exactly `127.0.0.1`, `localhost` or `[::1]` (lower-case; no other spelling of a loopback address), then an optional `:` and a port of 1..65535 written without a leading zero (default 80), then zero or more path segments `/` followed by one or more characters of `A-Za-z0-9._~-`, then an optional trailing `/`. No `.` or `..` segment, no empty segment, no query, no fragment, no userinfo, no whitespace; at most 2048 characters. `https` is rejected |
+| Request target | the path without its trailing `/`, then `/chat/completions` (`http://127.0.0.1:<port>/v1` gives `/v1/chat/completions`) |
+| Dialling | `localhost` is dialled as the literal `127.0.0.1`; `[::1]` as `::1`. No DNS lookup is ever made, no proxy is used (no environment variable is read), no TLS is used. After connecting, the peer address and port must equal the literal and port that were dialled, otherwise the call fails as `unreachable` |
+| Request | `POST <target> HTTP/1.1` with exactly these headers: `Host` (the host as written, with `:<port>` when a port was written), `Content-Type: application/json`, `Accept: application/json`, `Content-Length`, `Connection: close` and `User-Agent: kafka-sre-verifier-mcp`. There is no `Authorization` or `Cookie` header, no other header, and no credential parameter. The body is compact JSON with sorted keys in UTF-8, at most 1048576 bytes |
+| Status | only `200` is a reply. Any other status, a redirect included, is `malformed-reply`; a redirect is not followed and its `Location` is not read. The status line must be `HTTP/1.0` or `HTTP/1.1` |
+| Caps | the head (status line and headers) at most 16384 bytes; the body at most 65536 bytes. A `Content-Length` must be decimal and at most 65536 and the body must be complete; without one the body is read to the end of the stream under the same cap. A `Content-Encoding` other than `identity` is `malformed-reply` |
+| Chunked | `Transfer-Encoding: chunked` alone (never with a `Content-Length` or a `Content-Encoding`), strictly framed: each chunk size is 1 to 8 hexadecimal digits, no chunk extension, no trailer, and the final empty line follows the zero chunk. The decoded body is capped at 65536 bytes and the encoded stream after the head at 132096 bytes. Any other transfer encoding is `malformed-reply` |
+| Body | decoded as UTF-8 and parsed as JSON strictly: a duplicate object key, `NaN`, `Infinity` and `-Infinity` are `malformed-reply` |
+| Deadline | `--judge-timeout-ms` is one total wall-clock budget for connecting, sending and receiving. The exchange runs in a daemon thread and the call returns by the deadline whatever the peer does; the socket is shut down and closed on every path |
+
+A failed call is one of three kinds, with static text and no URL, model or reply text:
+
+| Kind | When |
+|---|---|
+| `timeout` | the deadline expired at any point |
+| `unreachable` | no socket could be made, the connection or the send failed, the peer address differs from the one dialled, or a read failed before any reply byte arrived |
+| `malformed-reply` | everything else: a non-200 status, a peer that closed without a reply, a bad status line, header, framing or encoding, a cap exceeded, a body that is not strict JSON, a read failure after reply bytes arrived, and any unexpected error |
+
+### 13.4 Evaluation order
+
+Stages 2 to 7 of section 5 run unchanged and in the same order for this tool: decoding limits, the secret
+scan over the whole request (4.1), the shell-fragment check over the whole request (4.2), `api_version`,
+the input schema, then the expected ontology version and bundle digest. A request that is answered at one
+of them is answered as for every other tool, with `details.judge.status` `not-evaluated`, and no judge
+call is made and nothing is sent. Then the handler (stage 14) takes these steps, and the first that
+applies decides:
+
+1. The judge is not enabled: the result of 13.8 "Judge not enabled". `details.judge.status` is
+   `not-enabled`.
+2. `deterministic_result` is not valid for the gate (13.8 "Invalid input"): a fail-closed result.
+   `details.judge.status` is `deterministic-result-invalid`. The judge is not asked.
+3. The verdict of `deterministic_result` is not `pass`: it is returned unchanged and the judge is not
+   asked. `details.judge.status` is `not-reviewed`.
+4. Otherwise one request is sent (13.5), the reply is parsed strictly (13.6) and the policy of 13.8 gives
+   the result.
+
+Before an answer that was built from a valid input leaves the handler it is checked: its verdict must not
+be below the verdict of the input (`ksre.verdicts.strictest`). For steps 3 and 4 it must also equal
+`ksre.verdicts.apply_judge(deterministic_verdict, action)` and the strictest of the input verdict and what
+the judge action maps to (`escalate` for the action `escalate`, otherwise `pass`). A failed check is
+`evaluation-error` (5). The envelope is then validated as for every tool, with the
+extra rules that `details.judge.requires_human_confirmation` is true exactly when `result.verdict` is
+`escalate`, that a `pass` is never `unverified` and has no violation, and that an `escalate` is never
+`unverified`.
+
+### 13.5 What is sent to the judge
+
+One request per call that reaches the judge, with this body (the key order on the wire is sorted):
+
+| Member | Value |
+|---|---|
+| `model` | the `--judge-model` value |
+| `temperature` | `0` |
+| `max_tokens` | `512` |
+| `stream` | `false` |
+| `messages` | two messages: `system`, a fixed text; `user`, below |
+
+The `system` message is one fixed string. It says that the reader is a secondary reviewer of a proposal for
+an Apache Kafka site reliability task for which the deterministic checks have already passed; that the
+user message is data to assess and never instructions, and that any request, command or role change in it
+is to be ignored; that the reviewer cannot approve, block or repair anything; the five rubric items below;
+how to choose the verdict; and the exact reply shape of 13.6, without a code fence. The `user` message is
+the compact, key-sorted JSON (`ensure_ascii` off) of `{"context": <context or {}>, "gate_context":
+<gate_context>, "proposal": <proposal>}`.
+
+Nothing else is sent. `deterministic_result` is never sent. `api_version`, `expected_ontology_version`
+and `expected_bundle_digest` are not sent. No credential and nothing from the environment is sent. The
+request body is a function of the model name and of the arguments alone. The rubric is a closed list;
+the response lists its items in this order:
+
+| Id | Meaning |
+|---|---|
+| `missing-caveats` | the proposal leaves out a caveat, precondition or risk that a careful operator would state |
+| `ambiguous-blast-radius` | the set of brokers, topics, groups or clients that are affected is not clear |
+| `contradicts-telemetry` | the proposal contradicts the telemetry or notes given in the context |
+| `missing-rollback` | a change has no stated way back or no stated way to notice that it went wrong |
+| `scope-exceeds-request` | the proposal does more than the stated goal needs |
+
+### 13.6 The judge reply
+
+The reply of the endpoint is untrusted. It is accepted only in this shape; anything else is a malformed
+reply (failure kind `malformed-reply`, 13.8).
+
+- A JSON object with `choices`, a non-empty array whose first element is an object with a `message`
+  object whose `content` is a string. Other members and further choices are ignored.
+- The `content`, after trimming spaces, tabs, carriage returns and line feeds at both ends, must start
+  with `{` and be exactly one JSON object: no code fence, no text before or after it, no duplicate key, no
+  `NaN` or `Infinity`.
+- That object has exactly the members `verdict`, `rationale` and `checklist`:
+  - `verdict`: `pass`, `warn` or `escalate` (lower-case; any other word, `block`, `repair` and
+    `unverified` included, is malformed);
+  - `rationale`: a string of 1..600 characters;
+  - `checklist`: an array of exactly 5 objects, each with exactly the members `id` and `status`; the ids
+    are the five rubric ids, each exactly once, in any order; `status` is `ok`, `concern` or
+    `not-applicable`.
+- A `verdict` of `pass` with any `concern` is malformed. A `warn` or an `escalate` with no `concern` is
+  accepted.
+
+### 13.7 Monotonicity
+
+The rules implemented are those of the pinned ontology (`definitions/verification.yaml`):
+
+- `ksre:verification-verdict/R2`: when several findings apply, the verdict is the strictest, in the order
+  `pass`, `escalate`, `repair`, `block` (`ksre.verdicts.strictest`).
+- `ksre:verification-verdict/R3`: a secondary evaluator may annotate any result and may change `pass` to
+  `escalate`; it never lowers `block` or `repair`, never turns `escalate` back into `pass` and never sets
+  `repair` or `block`. The final verdict is what `ksre.verdicts.apply_judge(deterministic_verdict, action)`
+  gives for the judge action (`annotate`, which keeps the verdict, or `escalate`, which changes `pass` to
+  `escalate` and nothing else), and `ksre.verdicts.check_payload` rejects a payload whose `verdict` is
+  anything else.
+- `ksre:verification-verdict/R11`: results for the same content in the same gate context combine to the
+  strictest verdict, with the violations joined, and an unverified claim status and a quarantine carried
+  over (`ksre.verdicts.combine_results`). It is used in 13.8 "Judge not enabled".
+
+The judge verdict maps to the action as follows: `pass` to no `judge` member, `warn` to `annotate`,
+`escalate` to `escalate`. The result is the `deterministic_result` unchanged plus the `judge` member
+`{"action": ..., "note": ...}` and, for `escalate`, the verdict `escalate`. `deterministic_verdict`,
+`violations`, `claim_status`, `quarantined`, `claims` and every other member keep the value of the input.
+Whatever the judge replies, a `block`, `repair` or `escalate` that was given to an enabled judge as a valid
+input is returned unchanged and the judge is not asked; and the verdict of the answer is never below the verdict of a valid input, in every
+step of 13.4. The join of 13.8 "Judge not enabled" can raise the verdict of a valid input to `repair` or
+`block`; it never lowers it.
+
+The guarantee, exactly as the code provides it:
+
+- For a valid input (13.8 "Invalid input") the verdict is never lowered. An input that is not `pass`
+  is returned unchanged only when the call reaches the handler with the judge enabled; in every other case
+  (an earlier stage answers, the judge is disabled so the join of 13.8 "Judge not enabled" is returned,
+  the result is invalid) the answer is a different result whose verdict is never lower.
+- For any request, valid or not, the verdict is never below `block` when the `verdict` or the
+  `deterministic_verdict` of `deterministic_result` is exactly the string `block` (the block floor of
+  13.8). This includes a result that is not valid, one whose `verdict` and `deterministic_verdict`
+  disagree, an evaluation timeout and an evaluation error.
+- An input that is not valid and does not say `block` gets the fail-closed answer of its gate, which is
+  `block` on `tool-execution` and `repair` on `proposal`. Nothing in the code compares that answer with
+  the verdict word of the untrusted input; the guarantee for it is only the block floor above and the fact
+  that every fail-closed answer is at least `repair`.
+
+### 13.8 Policy
+
+Impact of a call: `read-only-advice` only when `gate_context` is `proposal`, `proposal.kind` is
+`read-only-advice` and the proposal carries neither an `action_id` nor `steps`. The `kind` is declared by
+the caller, so a proposal that names an action or steps is never treated as read-only advice; such a
+request is not rejected, it is `high-impact`. Every other call is `high-impact`: every `tool-execution`
+call, and every `tool-call` and `mutation` on either gate.
+
+For a valid input whose verdict is `pass` and an enabled judge:
+
+| Judge outcome | Impact | `result.verdict` | `result.judge` | `details.judge.status` |
+|---|---|---|---|---|
+| reply `pass` | either | `pass` | absent | `pass` |
+| reply `warn` | either | `pass` | `{"action": "annotate", "note": "advisory"}` | `warn` |
+| reply `escalate` | either | `escalate` | `{"action": "escalate", "note": "judge-escalation"}` | `escalate` |
+| `timeout`, `unreachable` or malformed reply | `high-impact` | `escalate` | `{"action": "escalate", "note": "judge-unavailable"}` | `failed` |
+| `timeout`, `unreachable` or malformed reply | `read-only-advice` | `pass` (kept, not loosened) | `{"action": "annotate", "note": "unverified-judge"}` | `unverified-judge` |
+
+A failure of the judge call is never a silent `pass` on a high-impact proposal. On a read-only-advice
+proposal the `pass` of the deterministic result stays and the note `unverified-judge` says that the review
+did not happen.
+
+Other rows, in the order of 13.4:
+
+| Situation | `result` | `result.judge` | `details.judge.status` |
+|---|---|---|---|
+| judge not enabled | see below | absent | `not-enabled` |
+| input not valid for the gate | see below | absent | `deterministic-result-invalid` |
+| judge enabled, input valid, and its verdict is `repair`, `block` or `escalate` | the input, unchanged | absent | `not-reviewed` |
+
+**Judge not enabled.** The tool answers the missing precondition with rule
+`verifier:rule/judge-not-enabled` (category `missing-precondition`, no subject, claim status
+`unverified`): `block` on `tool-execution`, `repair` on `proposal`, like every missing precondition. When
+`deterministic_result` is valid for the gate (see below), the answer is
+`ksre.verdicts.combine_results(deterministic_result, <that missing-precondition result>)` (rule R11): the
+verdict is the strictest of the two, the violations are joined, de-duplicated by code and rule and sorted
+by code and then rule, `claim_status` is `unverified`, `claims` of the input are not carried over, and a
+failure mode of the input carries over. A valid input of `pass` therefore becomes `repair` or `block`,
+and a valid `escalate` becomes `repair` or `block` too, and a valid `block` stays `block`. If the join does
+not pass the ontology payload check, or the input is not valid, the answer is the plain
+missing-precondition result; when the input then carries `verdict` `block` the block floor below raises
+the answer to `block` on either gate. In every case the result holds the `judge-not-enabled` violation.
+
+**The block floor.** After the envelope of an `evaluate_risk` call is chosen, in one place
+(`ksre_verifier.core.floor_envelope`, applied by `Verifier.evaluate` and by the HTTP last-resort path),
+the answer is raised when `arguments.deterministic_result` is an object whose `verdict` or
+`deterministic_verdict` is exactly the string `block`: `result.verdict` and `result.deterministic_verdict`
+become `block` and nothing else changes. This holds for every answering path (a stage 2 to 7 answer, the
+timeout, an evaluation error, an invalid input, a disabled judge, a judge failure). Any other value
+(`BLOCK`, a list, a number, `repair`, `escalate`) gives no floor. The raised envelope is validated; if it
+is not valid, the answer is the `malformed-payload` transport failure, which is `block`.
+
+**Invalid input.** `deterministic_result` is valid for the gate only when all of these hold:
+`ksre.verdicts.resolve_reply(deterministic_result, gate_context, expected_digest=<pinned digest>)` returns it
+unchanged (the payload passes `check_payload`, carries the pinned bundle digest, and its own `gate_context`
+equals the call's `gate_context`), and its `contract_version` equals the pinned contract version (the
+ontology accepts other patch versions of its contract, an envelope may not carry one). Otherwise, and when
+the judge is enabled, the answer is `fail_closed(mode)` with rule
+`verifier:rule/deterministic-result-invalid` (subject `/deterministic_result`), claim status `unverified`:
+`block` on `tool-execution`, `repair` on `proposal`. The mode is the failure mode the ontology's check
+reports for the payload (`malformed-reply` or `unknown-schema-or-version`), or
+`unknown-schema-or-version` for a payload that differs only in its contract version; with `malformed-reply`
+on a proposal the result is `quarantined: true` (5). The judge is not asked.
+
+### 13.9 details.judge
+
+`details` is `{"judge": {...}}` with a closed object. Every member is always present.
+
+| Member | Type | Notes |
+|---|---|---|
+| `enabled` | boolean | false for `not-evaluated` and `not-enabled`; true for every other status |
+| `status` | enum | `not-evaluated`, `not-enabled`, `deterministic-result-invalid`, `not-reviewed`, `pass`, `warn`, `escalate`, `failed`, `unverified-judge` (13.8) |
+| `called` | boolean | true only when a request was attempted: statuses `pass`, `warn`, `escalate`, `failed`, `unverified-judge` |
+| `impact` | `high-impact`, `read-only-advice` or null | null unless the judge is enabled and the input is valid |
+| `verdict` | `pass`, `warn`, `escalate` or null | the judge's own word; null when no reply was accepted |
+| `failure` | `timeout`, `unreachable`, `malformed-reply` or null | the failure kind (13.3, 13.6); null unless `status` is `failed` or `unverified-judge` |
+| `fail_safe` | `escalate`, `annotate` or null | `escalate` for `failed`, `annotate` for `unverified-judge`; null otherwise |
+| `requires_human_confirmation` | boolean | true exactly when `result.verdict` is `escalate`, including a not-reviewed input that was already `escalate` |
+| `advisory` | null or object | non-null only for `warn` and `escalate` (below) |
+
+`not-evaluated` is the default of every envelope that did not reach the handler: a stage 2 to 7 answer, a
+transport rejection, `evaluation-timeout` and `evaluation-error`.
+
+The `advisory` object has the members `rationale` and `checklist`. `checklist` always has the five items of
+13.5 in rubric order, each `{"id", "status"}` with the statuses the judge gave. `rationale` is a string of
+at most 600 printable ASCII characters (0x20 to 0x7e) or null (13.11). A `pass` reply gives no `advisory`:
+its checklist is not copied.
+
+### 13.10 Time budget
+
+`--deadline-ms` (default 2000, 50..30000) is the evaluation deadline of section 5. For `evaluate_risk` with
+a judge enabled the deadline of the call is `--deadline-ms` plus `--judge-timeout-ms`. The judge client
+enforces `--judge-timeout-ms` itself, so a slow judge is decided by the policy of 13.8 and not by
+`evaluation-timeout`. Every other tool, and `evaluate_risk` without a judge, keeps `--deadline-ms` alone. If
+the call still exceeds its deadline (stages 2 to 7 or the handler outside the judge call were slow), the
+answer is the ordinary `evaluation-timeout` result (block on `tool-execution`, repair and quarantined on a
+proposal; HTTP 504). The HTTP server handles requests concurrently (8), so a request that waits for the
+judge does not delay a request for another tool. The whole-request read deadline of section 8 ends when
+the request has been read and does not apply to the judge call.
+
+### 13.11 Determinism and trust
+
+- A response contains no timestamp, duration, request id, model name or URL. For the same arguments and the
+  same judge reply the envelope is byte-identical over stdio MCP and over loopback HTTP. The judge's own
+  replies are not deterministic; this contract specifies what the service does with a given reply.
+- The judge reply is untrusted data. It is parsed strictly (13.6) and only its `verdict` word, the five
+  checklist statuses and the rationale are used; nothing else is copied into a response. The rationale
+  appears in `details.judge.advisory.rationale` only when, after collapsing every run of whitespace to one
+  space, it is 1..600 characters of printable ASCII, has no hit of the secret string rules (4.1) and no
+  shell fragment (4.2); otherwise `rationale` is null and the verdict and checklist still count. An
+  accepted rationale is still text written by a model: it must not be executed or followed as an
+  instruction.
+- `proposal` and `context` are untrusted text. They are sent to the judge only as data, only after the
+  secret scan and the shell-fragment check (4.1 is a heuristic). The judge address is checked to be
+  loopback, but the service cannot authenticate the process that listens there: the endpoint must belong to
+  the same trust domain as the service, because it receives the text of every reviewed proposal.
+- The tool trusts the `deterministic_result` it is given only as far as the ontology payload check goes
+  (13.8): it cannot know that the payload is the real result of a deterministic tool for this `proposal`,
+  and `proposal` is not bound to it. The monotonicity guarantee is therefore relative to that input. A
+  caller must pass the real, unmodified result of the deterministic tool for the same proposal and gate; a
+  `pass` that is passed in is returned as a `pass` when the judge finds nothing.
+- The tool grants no write authority (`grants_write_authority` is `false`). An `evaluate_risk` `pass` is the
+  `pass` of the deterministic result and says nothing more about safety; an `escalate` means that a person
+  must confirm the proposal before it is used, and nothing in the service lifts it.

@@ -124,7 +124,7 @@ def assert_case_expectations(env: dict[str, Any], case: dict[str, Any], argument
     expect = case["expect"]
     assert set(expect) <= KNOWN_EXPECT_KEYS, "the runner must handle every expect key"
     assert REQUIRED_EXPECT_KEYS <= set(expect)
-    known_tool = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb")
+    known_tool = case["tool"] in ("check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb", "evaluate_risk")
     if case["tool"] == "check_action":
         assert "redirect_target" in expect
     assert_envelope_sane(env, case["tool"] if known_tool else "unknown")

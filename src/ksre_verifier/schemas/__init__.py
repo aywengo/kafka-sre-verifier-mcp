@@ -1,12 +1,17 @@
-"""Packaged JSON Schemas (draft 2020-12, self-contained) for both tools.
+"""Packaged JSON Schemas (draft 2020-12, self-contained) for every tool.
 
 The input schemas and the envelope parts of the output schemas are packaged files. The ``result``
 member of every output schema is the ontology's own ``verdict.schema.json`` of the pinned package,
 read when the schema is loaded (so it cannot drift from the ontology) and inlined under
 ``$defs/verdict_payload`` as an embedded schema resource (its ``$defs`` stay at its own root, with
-its ``$id`` set, so every ``#/$defs/...`` reference in it resolves unchanged). Only two things
-differ from the ontology schema: ``claims`` and ``judge`` are removed (this service has no judge
-and makes no claims), and ``bundle_digest``, ``claim_status`` and ``quarantined`` are required.
+its ``$id`` set, so every ``#/$defs/...`` reference in it resolves unchanged). For the seven deterministic
+tools only two things differ from the ontology schema: ``claims`` and ``judge`` are removed (those tools have no
+judge and make no claims), and ``bundle_digest``, ``claim_status`` and ``quarantined`` are required.
+
+``evaluate_risk`` differs: the ``result`` of its output keeps ``claims`` and ``judge`` and requires only
+``bundle_digest`` in addition to the ontology's own required members (a result passed through from another
+evaluator may lack ``claim_status``), and its input embeds the same schema, with only ``judge`` removed, as
+``deterministic_result`` (a result that a secondary evaluator has already acted on is not an input).
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ from ksre import schemas as ksre_schemas
 
 TOOL_NAMES = (
     "check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command", "lookup_fact_frames", "lookup_kb",
+    "evaluate_risk",
 )
 SCHEMA_FILES = tuple(f"{tool}.{kind}.json" for tool in TOOL_NAMES for kind in ("input", "output"))
 
@@ -36,10 +42,23 @@ NARROWED_PROPERTIES = ("claims", "judge")
 REQUIRED_RESULT_MEMBERS = ["bundle_digest", "claim_status", "quarantined"]
 
 
-def verdict_payload_schema() -> dict[str, Any]:
-    """The pinned ontology's verdict schema, narrowed for this service, as an embedded resource."""
+RISK_TOOL = "evaluate_risk"
+RISK_RESULT_REQUIRED = ["bundle_digest"]
+DETERMINISTIC_RESULT_SCHEMA_ID = "urn:ksre-verifier:deterministic-result"
+
+
+def _ontology_verdict_schema() -> dict[str, Any]:
     schema = copy.deepcopy(ksre_schemas.load(ksre_schemas.VERDICT))
     schema.pop("$schema", None)
+    return schema
+
+
+def verdict_payload_schema(tool: str | None = None) -> dict[str, Any]:
+    """The pinned ontology's verdict schema as an embedded resource: narrowed for the deterministic tools,
+    complete (``claims`` and ``judge`` kept) for ``evaluate_risk``."""
+    schema = _ontology_verdict_schema()
+    if tool == RISK_TOOL:
+        return {"allOf": [{"$id": VERDICT_SCHEMA_ID, **schema}], "required": list(RISK_RESULT_REQUIRED)}
     for name in NARROWED_PROPERTIES:
         del schema["properties"][name]
     return {
@@ -48,13 +67,22 @@ def verdict_payload_schema() -> dict[str, Any]:
     }
 
 
+def deterministic_result_schema() -> dict[str, Any]:
+    """The pinned ontology's verdict schema with only ``judge`` removed, as an embedded resource."""
+    schema = _ontology_verdict_schema()
+    del schema["properties"]["judge"]
+    return {"allOf": [{"$id": DETERMINISTIC_RESULT_SCHEMA_ID, **schema}]}
+
+
 def load_schema(tool: str, kind: str) -> dict[str, Any]:
     """Return a fresh copy of the ``input`` or ``output`` schema of ``tool``."""
     if tool not in TOOL_NAMES or kind not in ("input", "output"):
         raise KeyError("unknown schema")
     schema = json.loads(_raw(tool, kind))
     if kind == "output":
-        schema["$defs"]["verdict_payload"] = verdict_payload_schema()
+        schema["$defs"]["verdict_payload"] = verdict_payload_schema(tool)
+    elif tool == RISK_TOOL:
+        schema["properties"]["deterministic_result"] = deterministic_result_schema()
     return schema
 
 
