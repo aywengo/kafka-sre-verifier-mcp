@@ -142,6 +142,10 @@ def _walk(node: Any, path: tuple[Any, ...]) -> SecretHit | None:
         for key, child in node.items():
             if isinstance(key, str) and sensitive_key(key) and is_non_empty(child):
                 return SecretHit("sensitive-key", path + (key,))
+            if isinstance(key, str):
+                rule = string_rule(key)  # the string rules apply to a key as they do to a value, whatever it maps to
+                if rule:
+                    return SecretHit(rule, path + (key,))
             hit = _walk(child, path + (key,))
             if hit:
                 return hit

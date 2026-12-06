@@ -148,6 +148,7 @@ class ResourceInfo:
     canonical_mutation_path: str
     group: str = ""
     parent: str | None = None
+    reconciled_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,17 @@ def group_key(value: Any) -> str:
     """Api group as the resolver compares it: lower-case, with the empty group and ``core`` equal."""
     text = value.strip().lower() if isinstance(value, str) else ""
     return "core" if text in ("", "core") else text
+
+
+def reconciler_accepted(resource: "ResourceInfo", stated: Any) -> bool:
+    """Whether a STATED ``reconciling_controller`` is acceptable for ``resource``.
+
+    Mirrors the pinned resolver's comparison for the request target: a resource that declares no
+    ``reconciled_by`` accepts any stated value; otherwise the stated value must equal it exactly (no
+    normalisation, case-sensitive; an empty string is a stated value and does not match). An ABSENT value
+    is never compared (the resolver accepts it), so callers only ask when the key is present.
+    """
+    return resource.reconciled_by is None or stated == resource.reconciled_by
 
 
 class Ontology:
@@ -210,6 +222,7 @@ class Ontology:
                     r.get("canonical_mutation_path", ""),
                     r.get("group", "") if isinstance(r.get("group"), str) else "",
                     r.get("parent_resource") if isinstance(r.get("parent_resource"), str) else None,
+                    r.get("reconciled_by") if isinstance(r.get("reconciled_by"), str) and r.get("reconciled_by") else None,
                 )
                 for r in self._docs["ownership"].get("resources") or []
             }

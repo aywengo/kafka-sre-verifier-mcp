@@ -30,7 +30,7 @@ def test_every_plan_case_is_deterministic(verifier):
 
 
 def test_no_case_is_unevaluated():
-    assert len(SUITE["cases"]) == 157
+    assert len(SUITE["cases"]) == 163
 
 
 def test_no_envelope_of_the_suite_is_escalate_and_unverified_is_never_a_verdict(verifier):

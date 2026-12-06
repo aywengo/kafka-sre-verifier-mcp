@@ -12,7 +12,7 @@ from . import envelope as env
 from . import results
 from .context import Context, EvaluationError
 from .freshness import prepare_fact
-from .ontology import group_key
+from .ontology import group_key, reconciler_accepted
 
 MISSING_REASONS = frozenset(
     {
@@ -117,26 +117,41 @@ def _model_resource(ctx: Context, fact: dict[str, Any], observation: dict[str, A
 def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
     """Step B2: the parent chain in the evidence must be the one the ownership model declares.
 
-    Returns the sanitised path of the first inconsistent value, or ``None``. Checked for every fact
-    about the request target that names a ``parent_reference``: the parent kind must be that of the
-    model parent and its api group, when present, must be the model parent's (an absent group is accepted); its cluster and namespace must be absent or the request target's
-    (a parent the model puts in a GitOps tier is not tied to the workload namespace); and a fact
-    about the parent that names ``owned_live_resource`` must name exactly the model parent.
+    Returns the sanitised path of the first inconsistent value, or ``None``. The chain is walked from the
+    facts about the request target that name a ``parent_reference`` through every fact matched as a parent,
+    and onwards while those state a ``parent_reference`` of their own (facts of no chain are not looked at).
+    At each level the parent kind must be that of the model parent and its api group, when present, must
+    be the model parent's (an absent group is accepted); for the request target its cluster and namespace
+    must be absent or the request target's (a parent the model puts in a GitOps tier is not tied to the
+    workload namespace); and a fact about the parent that names ``owned_live_resource`` must name exactly
+    the model parent. A fact about the target must have a model parent; a parent fact about a resource
+    the model does not know is not decided here.
     """
     ont = ctx.ontology
     target = ctx.args["target"]
+    pending: list[int] = []
     for index, fact in enumerate(evidence):
+        ft = fact["target"]
+        if ((ft["cluster"], ft["namespace"], ft["name"]) == (target["cluster"], target["namespace"], target["name"])
+                and ft["kind"].casefold() == target["kind"].casefold()):
+            pending.append(index)
+    about_target = set(pending)
+    seen: set[int] = set()
+    while pending:
+        index = pending.pop(0)
+        if index in seen:
+            continue
+        seen.add(index)
+        fact = evidence[index]
         observation = fact.get("ownership_observation")
         if not isinstance(observation, dict) or not isinstance(observation.get("parent_reference"), dict):
             continue
         ft = fact["target"]
-        if (ft["cluster"], ft["namespace"], ft["name"]) != (target["cluster"], target["namespace"], target["name"]):
-            continue
-        if ft["kind"].casefold() != target["kind"].casefold():
-            continue
         base = f"/evidence/{index}/ownership_observation"
         reference = observation["parent_reference"]
         resource = _model_resource(ctx, fact, observation)
+        if resource is None and index not in about_target:
+            continue
         parent = ont.resources.get(resource.parent) if resource is not None and resource.parent else None
         if parent is None:
             return f"{base}/parent_reference"
@@ -146,7 +161,7 @@ def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
         # a present one must be the model parent's.
         if "api_group" in reference and group_key(reference["api_group"]) != group_key(parent.group):
             return f"{base}/parent_reference/api_group"
-        if not ont.is_gitops_resource(parent.id):
+        if index in about_target and not ont.is_gitops_resource(parent.id):
             if reference.get("cluster", target["cluster"]) != target["cluster"]:
                 return f"{base}/parent_reference/cluster"
             if reference.get("namespace", target["namespace"]) != target["namespace"]:
@@ -154,8 +169,8 @@ def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
         for other_index, other in enumerate(evidence):
             ot = other["target"]
             if (ot["name"] != reference["name"] or ot["kind"].casefold() != parent.kind.casefold()
-                    or ot["cluster"] != reference.get("cluster", target["cluster"])
-                    or ot["namespace"] != reference.get("namespace", target["namespace"])):
+                    or ot["cluster"] != reference.get("cluster", ft["cluster"])
+                    or ot["namespace"] != reference.get("namespace", ft["namespace"])):
                 continue
             # A fact about the parent that states an api group must state the model parent's: otherwise a
             # GitOps fact about a same-named resource of another group would be matched as the parent.
@@ -167,6 +182,7 @@ def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
             named = (other.get("ownership_observation") or {}).get("owned_live_resource")
             if named is not None and named != parent.id:
                 return f"/evidence/{other_index}/ownership_observation/owned_live_resource"
+            pending.append(other_index)
     return None
 
 
@@ -183,6 +199,23 @@ def _target_group_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str 
         resource = _model_resource(ctx, fact, observation)
         if resource is not None and group_key(fact["target"]["api_group"]) != group_key(resource.group):
             return f"/evidence/{index}/target/api_group"
+    return None
+
+
+def _reconciler_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
+    """A fact that reaches the resolver and states ``reconciling_controller`` must state its model resource's reconciler.
+
+    The pinned resolver compares only the request target's reconciler; a parent (or any other) fact
+    would otherwise rest the chain on a controller the model does not describe. An absent value stays
+    accepted, as it is for the target.
+    """
+    for index, fact in enumerate(evidence):
+        observation = fact.get("ownership_observation")
+        if not isinstance(observation, dict) or "reconciling_controller" not in observation:
+            continue
+        resource = _model_resource(ctx, fact, observation)
+        if resource is not None and not reconciler_accepted(resource, observation["reconciling_controller"]):
+            return f"/evidence/{index}/ownership_observation/reconciling_controller"
     return None
 
 
@@ -223,7 +256,7 @@ def check_ownership(ctx: Context, verbs: tuple[str, ...], base: dict[str, Any]) 
                 ).envelope
     # Step B2: the parent chain must be the one the ownership model declares, before anything is
     # resolved, so no clearance and no redirect can rest on a chain the model does not contain.
-    mismatch = _chain_mismatch(ctx, evidence) or _target_group_mismatch(ctx, evidence)
+    mismatch = _chain_mismatch(ctx, evidence) or _target_group_mismatch(ctx, evidence) or _reconciler_mismatch(ctx, evidence)
     if mismatch is not None:
         return _mp(ctx, "ownership-unresolved", mismatch, base).envelope
     # Step C: resolve once per verb; the most severe outcome decides, first verb wins ties.

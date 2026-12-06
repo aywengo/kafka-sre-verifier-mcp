@@ -93,6 +93,7 @@ for. `SEC` cases use only shapes that the service's rules match and scanners do 
 (`password`, `passphrase`, `tls_key`), a Secret manifest object with a non-canonical kind
 (`v1/Secret`), a `Basic` authorization value inside a longer string, and a password assignment with
 spaces. The unit tests assemble the other shapes at run time from fragments.
+The string rules apply to object keys as well as values: `KSV1-SEC-020` to `KSV1-SEC-022` carry a credential-shaped key with an empty value.
 
 ## Not in the shared suite
 

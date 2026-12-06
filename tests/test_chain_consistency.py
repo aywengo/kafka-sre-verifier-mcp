@@ -329,3 +329,107 @@ def test_the_core_group_on_a_pod_target_keeps_the_pass(group):
 def test_a_target_without_a_group_is_checked_by_kind_only():
     args = args_for("KSV1-CA-010")
     assert "api_group" not in args["target"] and run(args)["result"]["verdict"] == "repair"
+
+
+# ----------------------------------------------------------------------------- the reconciler of the model resources
+
+FOREIGN_CONTROLLER = "other.example/controller"
+
+
+def parent_observation(args):
+    return args["evidence"][NODEPOOL]["ownership_observation"]
+
+
+@pytest.mark.parametrize("gate,verdict", [("tool-execution", "block"), ("proposal", "repair")])
+def test_a_parent_fact_with_a_reconciler_other_than_the_models_is_an_unresolved_chain(gate, verdict):
+    args = pod_chain()
+    parent_observation(args)["reconciling_controller"] = FOREIGN_CONTROLLER
+    env = run(args, gate, resolver=never_resolved)
+    assert env["result"]["verdict"] == verdict and rule_names(env) == ["ownership-unresolved"]
+    assert subject_of(env) == "/evidence/1/ownership_observation/reconciling_controller"
+    assert FOREIGN_CONTROLLER not in str(env)
+
+
+def test_the_models_reconciler_and_an_absent_one_are_accepted_on_a_parent_fact():
+    args = pod_chain()
+    assert parent_observation(args)["reconciling_controller"] == "argoproj.io/application"
+    assert run(args)["result"]["verdict"] == "pass"
+    del parent_observation(args)["reconciling_controller"]  # absent: not compared, as for the request target
+    assert run(args)["result"]["verdict"] == "pass"
+
+
+def test_a_foreign_reconciler_on_the_target_fact_is_refused_here_as_well():
+    args = pod_chain()
+    args["evidence"][POD]["ownership_observation"]["reconciling_controller"] = FOREIGN_CONTROLLER
+    env = run(args, resolver=never_resolved)
+    assert rule_names(env) == ["ownership-unresolved"]
+    assert subject_of(env) == "/evidence/0/ownership_observation/reconciling_controller"
+
+
+def test_a_resource_without_a_model_reconciler_accepts_any_stated_one():
+    ont = get_ontology()
+    assert ont.resources["ksre:resource/argocd-application"].reconciled_by is None
+    assert ont.resources["ksre:resource/strimzi-nodepool-cr"].reconciled_by == "argoproj.io/application"
+    from ksre_verifier.ontology import reconciler_accepted
+
+    assert reconciler_accepted(ont.resources["ksre:resource/argocd-application"], FOREIGN_CONTROLLER)
+
+
+SPELLINGS = ["argoproj.io/application", "ARGOPROJ.IO/APPLICATION", " argoproj.io/application", "argoproj.io/application ", "",
+             FOREIGN_CONTROLLER, "kafka.strimzi.io/cluster-operator"]
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS, ids=[str(i) for i in range(len(SPELLINGS))])
+def test_the_resolver_and_the_parent_comparison_accept_and_reject_the_same_spellings(spelling):
+    from datetime import datetime, timezone
+
+    from ksre.ownership import Target, resolve_ownership
+
+    from ksre_verifier.freshness import prepare_fact
+    from ksre_verifier.ontology import reconciler_accepted
+
+    ont = get_ontology()
+    args = pod_chain()
+    fact = prepare_fact(args["evidence"][NODEPOOL])
+    fact["ownership_observation"]["reconciling_controller"] = spelling
+    target = Target(cluster=fact["target"]["cluster"], namespace=fact["target"]["namespace"], kind="KafkaNodePool",
+                    name=fact["target"]["name"], api_group="kafka.strimzi.io", verb="patch")
+    result = resolve_ownership(ont.document("ownership"), target, [fact], datetime.now(timezone.utc), ont.document("collectors"))
+    resolver_rejects = getattr(result, "reason", None) == "conflicting_reconciliation"
+    ours_rejects = not reconciler_accepted(ont.resources["ksre:resource/strimzi-nodepool-cr"], spelling)
+    assert resolver_rejects == ours_rejects == (spelling != "argoproj.io/application")
+    # and the verifier's own stage refuses the same spelling on a parent fact
+    parent = pod_chain()
+    parent_observation(parent)["reconciling_controller"] = spelling
+    refused = rule_names(run(parent, resolver=resolved_ok_resolver)) == ["ownership-unresolved"]
+    assert refused == ours_rejects
+
+
+def resolved_ok_resolver(*args, **kwargs):
+    return resolved_ok()
+
+
+def test_the_chain_is_walked_past_the_first_parent():
+    """pod -> node pool -> GitOps application -> repository: a fact about the node pool that states its own parent is checked."""
+    args = pod_chain()
+    parent_observation(args)["parent_reference"] = {"kind": "Application", "name": "kafka-cluster-apps", "api_group": "argoproj.io"}
+    assert run(args)["result"]["verdict"] == "pass"
+    parent_observation(args)["parent_reference"]["kind"] = "ConfigMap"
+    env = run(args, resolver=never_resolved)
+    assert rule_names(env) == ["ownership-unresolved"]
+    assert subject_of(env) == "/evidence/1/ownership_observation/parent_reference/kind"
+    parent_observation(args)["parent_reference"] = {"kind": "Application", "name": "kafka-cluster-apps", "api_group": "evil.example.org"}
+    assert subject_of(run(args, resolver=never_resolved)) == "/evidence/1/ownership_observation/parent_reference/api_group"
+
+
+def test_the_application_fact_of_the_chain_is_held_to_the_model_too():
+    args = pod_chain()
+    parent_observation(args)["parent_reference"] = {"kind": "Application", "name": "kafka-cluster-apps", "api_group": "argoproj.io"}
+    app = copy.deepcopy(args["evidence"][NODEPOOL])
+    app["id"] = "ksre:fact/app"
+    app["target"] = {**app["target"], "kind": "Application", "name": "kafka-cluster-apps"}
+    app["ownership_observation"] = {"owned_live_resource": "ksre:resource/argocd-application",
+                                    "parent_reference": {"kind": "ConfigMap", "name": "x"}}
+    args["evidence"].append(app)
+    env = run(args, resolver=never_resolved)
+    assert subject_of(env) == "/evidence/4/ownership_observation/parent_reference/kind"

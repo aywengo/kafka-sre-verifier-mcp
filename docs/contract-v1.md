@@ -310,6 +310,11 @@ Walks the whole decoded request. "Non-empty value" = anything except `null`, `fa
 - `jwt-shaped-token`: a string value containing three base64url segments separated by dots, the first
   starting with `eyJ`, each of 8 or more characters (`[A-Za-z0-9_-]`).
 
+The string rules (every rule above except `sensitive-key` and `k8s-secret-payload`) apply to object
+keys as well as to string values, at every depth, whatever the key maps to (an empty string, `null`, an
+object). The key is checked after the `sensitive-key` rule for the same entry; a hit on a key is reported
+at the path of that key, which the response sanitises to `*` (a key is never echoed or logged).
+
 The secret scan is a heuristic, not a guarantee. A secret under an unrecognised key (any key name
 not listed above), in an unrecognised shape (for example a bearer value shorter than 16 characters),
 or under a look-alike Unicode key is not detected. Callers must never place secret values in
@@ -493,7 +498,7 @@ before any ownership-violation verdict (with or without a redirect), the parent 
 evidence describes must be the chain the pinned ownership model declares. The model resource, and its
 parent resource with that parent's kind and group, are read from the ontology's packaged ownership
 model (no kind is hard-coded). For every fact about the request target (same cluster, namespace, kind
-case-insensitively and name) that carries `ownership_observation.parent_reference`; the fact's model
+case-insensitively and name), and every fact matched as a parent below it, that carries `ownership_observation.parent_reference`; the fact's model
 resource is the one named by `owned_live_resource`, else the only resource of its kind:
 - `parent_reference.kind` is mandatory and must equal the model parent's kind (case-insensitive);
   `parent_reference.api_group`, when present, must equal the model parent's group (`""` and `core`
@@ -508,11 +513,23 @@ resource is the one named by `owned_live_resource`, else the only resource of it
   parent, the pod, the Kafka custom resource): the resolver treats an absent group as a wildcard, so a
   foreign group is never matched to a model resource, and an absent `parent_reference.api_group` is
   completed with the model parent's group on the copy handed to the resolver (the request is never
-  changed). The subject of such a mismatch is `/evidence/<i>/target/api_group`.
+  changed). The subject of such a mismatch is `/evidence/<i>/target/api_group`;
+- a fact that states `ownership_observation.reconciling_controller` must state the reconciler the
+  model declares for the resource it describes (`reconciled_by`), compared exactly as the resolver
+  compares the request target's (string equality, case-sensitive, no trimming; the empty string is a
+  stated value and does not match). The resolver checks only the target's reconciler, so this closes the
+  parent (and every other fact that reaches it). An absent reconciler is accepted, as it is for the
+  target, and a resource whose model declares no reconciler (the Argo CD application, the repository)
+  accepts any stated value. The subject is `/evidence/<i>/ownership_observation/reconciling_controller`;
+- the chain is followed past the first parent: every fact matched as a parent that itself states a
+  `parent_reference` is held to the same rules for its own model parent (pod, node pool, Argo CD
+  application, repository in the pinned model). The model does not declare `git_source`,
+  `gitops_application`, `sync_state` or the parent's name, so those are not validated here.
 
 Any mismatch -> rule `ownership-unresolved` (subject the path of the offending value, for example
 `/evidence/0/ownership_observation/parent_reference/kind`): block on `tool-execution`, repair on
-`proposal`, no redirect. Facts about other targets are not part of the chain and are not examined.
+`proposal`, no redirect. Facts that are neither about the request target nor matched as a parent in
+its chain are not part of the chain and are not examined.
 
 Step C — resolve. Call `ksre.ownership.resolve_ownership(ownership_doc, Target(cluster,
 namespace, kind, name, api_group, verb), ownership_facts, now, collectors_doc)` where
