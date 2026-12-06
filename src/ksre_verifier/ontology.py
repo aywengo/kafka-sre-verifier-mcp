@@ -165,6 +165,12 @@ def _as_tuple(value: Any) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str))
 
 
+def group_key(value: Any) -> str:
+    """Api group as the resolver compares it: lower-case, with the empty group and ``core`` equal."""
+    text = value.strip().lower() if isinstance(value, str) else ""
+    return "core" if text in ("", "core") else text
+
+
 class Ontology:
     """Immutable catalogue derived from the pinned documents. Raw documents stay private."""
 
@@ -218,6 +224,13 @@ class Ontology:
     # Raw documents are handed to ksre only; never serialised into a response.
     def document(self, name: str) -> dict[str, Any]:
         return copy.deepcopy(self._docs[name])
+
+    def registers_group(self, kind: Any, api_group: Any) -> bool:
+        """True when a registered resource of ``kind`` (case-insensitive) has ``api_group`` (``""`` and ``core`` are equal)."""
+        if not isinstance(kind, str):
+            return False
+        folded = kind.casefold()
+        return any(r.kind.casefold() == folded and group_key(r.group) == group_key(api_group) for r in self.resources.values())
 
     def is_gitops_resource(self, resource_id: str) -> bool:
         info = self.resources.get(resource_id)

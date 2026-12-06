@@ -8,7 +8,7 @@ import pytest
 
 from fixture_support import assert_envelope_sane, categories, rule_names
 from ksre_verifier.ontology import get_ontology
-from ksre_verifier.ownership_stage import _group
+from ksre_verifier.ontology import group_key as _group
 from support_verifier import args_for, resolved_ok, verifier_with, with_gate
 
 POD, NODEPOOL, KAFKA = 0, 1, None

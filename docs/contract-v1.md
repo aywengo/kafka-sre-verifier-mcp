@@ -560,6 +560,15 @@ never constructs or accepts a `BoundApproval`; human approval belongs to the har
 `evaluate_action_preconditions(actions_doc, action_id, all_facts, now, target=ActionTarget(...),
 ownership=clearance, plan_revision="verifier-v1")` receives ALL evidence facts (clamped per 5.4).
 
+**Explicit api group on evidence facts (before the call).** Every evidence fact, stale or not, whose
+`target.kind` is a registered ontology kind (compared case-insensitively) and whose `target` carries an
+explicit `api_group` must carry a group registered for that kind, compared exactly as the ownership
+stage compares a stated group (lower-case; `""` and `core` are equal). Otherwise the request is
+answered as a precondition that cannot be verified (rule `missing-precondition`, `subject`
+`/evidence/<index>/target/api_group`, `details.missing_collectors: []`, `failed_precondition_count: 0`,
+`unverified_precondition_count: 1`). An absent `api_group` is accepted. A fact whose kind is not
+registered cannot be validated this way and is left as it is.
+
 **Agreement of representations (before the call).** The evaluator reads some observations from more
 than one field and takes the first available one, so a fact that states two different things can
 look healthy through the first. Before delegating, every PRESENT representation of one observation
@@ -634,6 +643,7 @@ failing, and `restarting` or `degraded` on the request's own target pod.
 | `blocked_by_ownership` | `operation_verdict(on_violation="block_destructive")`: `block` on both gate contexts, `ownership-violation`, no `redirect_target`, rule = the action id, claim `observed` |
 | `preconditions_unmet` | MP result with one violation per distinct rule, in this order: `missing-evidence` if `missing_collectors` is non-empty; `stale-evidence` if `stale_collectors` is non-empty; `missing-precondition` if `missing_preconditions` has more entries than `missing_collectors` + `stale_collectors` together (or if neither other rule applies) |
 | `pending_gateway_verification` | MP result, rule `missing-precondition` |
+| (before the call) a fact of a registered kind with an explicit `api_group` that is not registered for that kind | MP result, rule `missing-precondition`, `subject` = `/evidence/<index>/target/api_group` |
 | (before the call) non-stale facts whose representations of one observation disagree | MP result, rule `missing-precondition`, `subject` = the first disagreeing field |
 | anything else (`approval_mismatch`, `approval_expired`, unknown) | `fail_closed("malformed-reply")`, rule `evaluation-error` |
 

@@ -20,6 +20,23 @@ def _list(value: Any) -> list[Any]:
     return list(value) if isinstance(value, (list, tuple)) else []
 
 
+def _foreign_api_group(ctx: Context) -> int | None:
+    """Index of the first evidence fact (stale or not) whose explicit ``target.api_group`` is not registered for its kind.
+
+    Only registered kinds can be checked; a fact of another kind, or without an ``api_group``, is not
+    affected. The comparison is the ownership stage's (``Ontology.registers_group``).
+    """
+    for index, fact in enumerate(ctx.args.get("evidence", [])):
+        target = fact.get("target") if isinstance(fact, dict) else None
+        if not isinstance(target, dict) or "api_group" not in target:
+            continue
+        kind = target.get("kind")
+        if isinstance(kind, str) and kind.casefold() in ctx.ontology.resource_kinds \
+                and not ctx.ontology.registers_group(kind, target["api_group"]):
+            return index
+    return None
+
+
 def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> dict[str, Any]:
     args, ont = ctx.args, ctx.ontology
     target = args["target"]
@@ -41,6 +58,21 @@ def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> d
         verdict="cleared",
         verified_by_gateway=True,
     )
+    foreign = _foreign_api_group(ctx)
+    if foreign is not None:
+        return env.missing_precondition(
+            ctx.tool,
+            ctx.gate,
+            "missing-precondition",
+            sanitize_path(ctx.tool, ["evidence", foreign, "target", "api_group"]),
+            **{
+                **base,
+                "missing_collectors": [],
+                "stale_collectors": [],
+                "failed_precondition_count": 0,
+                "unverified_precondition_count": 1,
+            },
+        )
     facts = [prepare_fact(f) for f in args.get("evidence", [])]
     # Before delegating: representations of one observation must agree in every non-stale fact, whatever the
     # action, collector or target (``telemetry``). A fact that says two different things is not evidence the

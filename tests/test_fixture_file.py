@@ -31,7 +31,7 @@ def test_ids_are_unique_stable_and_well_formed():
 
 def test_group_sizes():
     groups = {g: sum(1 for i in IDS if f"-{g}-" in i) for g in ("CA", "FC", "SEC", "PD")}
-    assert groups == {"CA": 96, "FC": 26, "SEC": 19, "PD": 12}
+    assert groups == {"CA": 100, "FC": 26, "SEC": 19, "PD": 12}
 
 
 def test_every_expectation_carries_the_required_keys_and_only_known_ones():

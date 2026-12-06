@@ -12,6 +12,7 @@ from . import envelope as env
 from . import results
 from .context import Context, EvaluationError
 from .freshness import prepare_fact
+from .ontology import group_key
 
 MISSING_REASONS = frozenset(
     {
@@ -102,12 +103,6 @@ def _classify(ctx: Context, result: Any, base: dict[str, Any]) -> _Outcome:
     return _mp(ctx, "ownership-unresolved", None, base)
 
 
-def _group(value: Any) -> str:
-    """Api group as the resolver compares it: lower-case, with the empty group and ``core`` equal."""
-    text = value.strip().lower() if isinstance(value, str) else ""
-    return "core" if text in ("", "core") else text
-
-
 def _model_resource(ctx: Context, fact: dict[str, Any], observation: dict[str, Any]) -> Any:
     """The ownership-model resource a fact describes: the named one, else the only one of its kind."""
     ont = ctx.ontology
@@ -149,7 +144,7 @@ def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
             return f"{base}/parent_reference/kind"
         # An absent group is a wildcard (the ontology resolver treats it so, and a collector may omit it);
         # a present one must be the model parent's.
-        if "api_group" in reference and _group(reference["api_group"]) != _group(parent.group):
+        if "api_group" in reference and group_key(reference["api_group"]) != group_key(parent.group):
             return f"{base}/parent_reference/api_group"
         if not ont.is_gitops_resource(parent.id):
             if reference.get("cluster", target["cluster"]) != target["cluster"]:
@@ -164,7 +159,7 @@ def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
                 continue
             # A fact about the parent that states an api group must state the model parent's: otherwise a
             # GitOps fact about a same-named resource of another group would be matched as the parent.
-            if "api_group" in ot and _group(ot["api_group"]) != _group(parent.group):
+            if "api_group" in ot and group_key(ot["api_group"]) != group_key(parent.group):
                 return f"/evidence/{other_index}/target/api_group"
             # Step B already rejects a named resource of another kind, so with a model in which each kind
             # names one resource this cannot fail; it is kept for a model in which two resources share a kind,
@@ -186,7 +181,7 @@ def _target_group_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str 
         if not isinstance(observation, dict) or "api_group" not in fact["target"]:
             continue
         resource = _model_resource(ctx, fact, observation)
-        if resource is not None and _group(fact["target"]["api_group"]) != _group(resource.group):
+        if resource is not None and group_key(fact["target"]["api_group"]) != group_key(resource.group):
             return f"/evidence/{index}/target/api_group"
     return None
 
@@ -214,10 +209,7 @@ def check_ownership(ctx: Context, verbs: tuple[str, ...], base: dict[str, Any]) 
     if kind.casefold() not in ont.resource_kinds:
         return _mp(ctx, "unregistered-resource", "/target/kind", base).envelope
     # A stated api group must be the group of a model resource of that kind (``""`` and ``core`` are equal).
-    if "api_group" in target and not any(
-        r.kind.casefold() == kind.casefold() and _group(r.group) == _group(target["api_group"])
-        for r in ont.resources.values()
-    ):
+    if "api_group" in target and not ont.registers_group(kind, target["api_group"]):
         return _mp(ctx, "unregistered-resource", "/target/api_group", base).envelope
     # Step B: a caller cannot re-label a resource to escape its invariants.
     evidence = args.get("evidence", [])

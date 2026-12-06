@@ -586,3 +586,69 @@ HIDDEN = [
 def test_a_fact_the_evaluator_scope_filter_drops_cannot_hide_a_contradiction(verifier, hidden):
     env = verifier.evaluate("check_action", _with(hidden))
     assert env["result"]["verdict"] == "block" and rule_names(env) == ["missing-precondition"]
+
+
+# ----------------------------------------------------------------------------- explicit api groups on telemetry facts
+
+def _with_group(index, group, kind=None, gate="tool-execution", stale=False):
+    args = base_args(datetime.now(timezone.utc))
+    target = args["evidence"][index]["target"]
+    target["api_group"] = group
+    if kind is not None:
+        target["kind"] = kind
+    if stale:
+        args["evidence"][index]["observed_at"] = (datetime.now(timezone.utc) - timedelta(seconds=4000)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    args["gate_context"] = gate
+    return args
+
+
+def _rejected_here(env, index):
+    violations = env["result"]["violations"]
+    return (env["result"]["verdict"] != "pass" and rule_names(env) == ["missing-precondition"]
+            and violations[0].get("subject") == f"/evidence/{index}/target/api_group")
+
+
+@pytest.mark.parametrize("index", [2, 3], ids=["broker-health", "isr"])
+@pytest.mark.parametrize("gate,verdict", [("tool-execution", "block"), ("proposal", "repair")])
+def test_a_foreign_api_group_on_a_telemetry_fact_is_a_missing_precondition(verifier, index, gate, verdict):
+    env = verifier.evaluate("check_action", _with_group(index, "evil.example.org", gate=gate))
+    assert_envelope_sane(env, "check_action")
+    assert env["result"]["verdict"] == verdict and _rejected_here(env, index)
+    assert env["details"]["missing_collectors"] == [] and env["details"]["stale_collectors"] == []
+    assert (env["details"]["failed_precondition_count"], env["details"]["unverified_precondition_count"]) == (0, 1)
+    assert "evil.example.org" not in str(env)
+
+
+def test_a_lower_case_kind_does_not_dodge_the_api_group_check(verifier):
+    assert _rejected_here(verifier.evaluate("check_action", _with_group(2, "evil.example.org", kind="pod")), 2)
+    assert _rejected_here(verifier.evaluate("check_action", _with_group(3, "evil.example.org", kind="KAFKA")), 3)
+
+
+def test_a_stale_fact_with_a_foreign_api_group_is_rejected(verifier):
+    assert _rejected_here(verifier.evaluate("check_action", _with_group(2, "evil.example.org", stale=True)), 2)
+
+
+def test_an_absent_or_registered_api_group_is_accepted(verifier):
+    assert verifier.evaluate("check_action", base_args(datetime.now(timezone.utc)))["result"]["verdict"] == "pass"
+    args = base_args(datetime.now(timezone.utc))
+    args["evidence"][2]["target"]["api_group"] = "core"
+    args["evidence"][3]["target"]["api_group"] = "kafka.strimzi.io"
+    assert verifier.evaluate("check_action", args)["result"]["verdict"] == "pass"
+
+
+def test_a_fact_of_an_unregistered_kind_is_not_checked(verifier):
+    args = base_args(datetime.now(timezone.utc))
+    extra = copy.deepcopy(args["evidence"][2])
+    extra["id"] = "ksre:fact/other-kind"
+    extra["target"].update(kind="StatefulSet", api_group="apps", name="example-cluster-sts")
+    args["evidence"].append(extra)
+    assert verifier.evaluate("check_action", args)["result"]["verdict"] == "pass"
+
+
+@pytest.mark.parametrize("group", ["", "core", "CORE", "Core", "v1", "apps", "kafka.strimzi.io", "evil.example.org", "cores"])
+def test_the_core_group_spellings_accepted_by_the_ownership_stage_are_accepted_here(verifier, group):
+    request = base_args(datetime.now(timezone.utc))
+    request["target"]["api_group"] = group
+    ownership_accepts = rule_names(verifier.evaluate("check_action", request)) != ["unregistered-resource"]
+    fact_accepts = not _rejected_here(verifier.evaluate("check_action", _with_group(2, group)), 2)
+    assert fact_accepts == ownership_accepts == (group.lower() in ("", "core"))
