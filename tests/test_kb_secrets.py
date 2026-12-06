@@ -1,0 +1,257 @@
+"""Knowledge-base text secret rules (contract 3.2, rules 1, 3, 4) and the control-character rule.
+
+Every credential-shaped input is assembled at run time from fragments, so no literal of that shape
+is committed. There is deliberately no case that keys on the synthetic marker text.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from ksre_verifier import kb_secrets
+from ksre_verifier.kb_secrets import has_control_character, is_secret_shaped, overlay_sensitive_name, secret_rule
+
+from fixture_support import MARKERS
+
+# Fragments: the literal shape never appears in this file.
+PEM = "-----" + "BEGIN " + "RSA PRIV" + "ATE KEY" + "-----"
+PEM_PUBLIC = "-----" + "BEGIN " + "PUB" + "LIC KEY" + "-----"
+USERINFO = "https:" + "//" + "someone" + ":" + "pw" + "@" + "example.com/path"
+BEARER = "Bea" + "rer " + "A" * 20
+JAAS = "pass" + "word" + "=" + "x"
+JWT = "ey" + "J" + "a" * 10 + "." + "b" * 10 + "." + "c" * 10
+AKIA = "AK" + "IA" + "A1B2C3D4E5F6G7H8"
+ASIA = "AS" + "IA" + "A1B2C3D4E5F6G7H8"
+GH = "gh" + "p_" + "a" * 20
+GH_PAT = "github" + "_pat_" + "x"
+GL = "gl" + "pat-" + "x"
+SLACK = "xo" + "xb-" + "1"
+AIZA = "AI" + "za" + "A" * 20
+LONG_MIXED = ("aB3" * 40)[:120]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [PEM, USERINFO, BEARER, JAAS, JWT, "intro\n" + BEARER + "\nafter", "x " + USERINFO + " y"],
+)
+def test_rule_1_the_string_rules_apply_to_the_text_and_to_each_line(text):
+    assert secret_rule(text) is not None and is_secret_shaped(text)
+
+
+def test_rule_1_names_are_closed():
+    assert secret_rule(BEARER) == kb_secrets.RULE_STRING
+    assert secret_rule("token: abc") == kb_secrets.RULE_ASSIGNMENT
+    assert secret_rule("| token | abc |") == kb_secrets.RULE_TABLE_ROW
+    assert secret_rule("run --token abc") == kb_secrets.RULE_FLAG
+    assert secret_rule(AKIA) == kb_secrets.RULE_VALUE_SHAPE
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "token: abc",
+        "token=abc",
+        "  api_key = abc",
+        "apiKey: abc",
+        "\"password\": \"abc\",",
+        "'client.secret' = 'abc'",
+        "tls.key: abc",
+        "keystore.passphrase: abc",
+        "secrets: abc",
+        "client_secret: `abc`",
+        "sig=abc",
+        "Signature: abc",
+        "sas_token = abc",
+        "SasToken: abc",
+        "key.data: abc",
+        "KeyData=abc",
+        "user_info: abc",
+        "connection-string: abc",
+        "ConnectionString = abc",
+        "authorization: abc",
+        "see: note token: abc",
+        "a:b:c token=abc",
+        "prefix; credentials = abc",
+        "x = y, token: abc",
+    ],
+)
+def test_rule_3_an_overlay_sensitive_name_with_a_value_is_a_hit(line):
+    assert secret_rule(line) == kb_secrets.RULE_ASSIGNMENT
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "token:",
+        "token: ",
+        "token: \"\"",
+        "token = ''",
+        "token: ``",
+        "token: ,",
+        "token: \"\",",
+        "signal: abc",
+        "sigma=3",
+        "key: abc",
+        "author: abc",
+        "secure.port: 9093",
+        "Note: tokens are rotated",
+        "the token is rotated daily",
+        "retention.ms=100",
+        "ratio = 3",
+        "# token",
+        "name: value",
+    ],
+)
+def test_rule_3_near_misses_are_not_hits(line):
+    assert secret_rule(line) is None, line
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "| password | abc |",
+        "| `api_key` | abc |",
+        "|token|abc|",
+        "| Name | Value |\n| --- | --- |\n| client.secret | abc |",
+        "| a | b | secret | abc |",
+        "| **token** | abc | note |",
+    ],
+)
+def test_rule_3_a_table_row_with_a_sensitive_name_cell_is_a_hit(row):
+    assert secret_rule(row) is not None
+
+
+@pytest.mark.parametrize(
+    "row",
+    ["| password | |", "| token |", "| Name | Value |\n| --- | --- |", "| abc | token |", "| passwords are rotated | abc |", "|||"],
+)
+def test_rule_3_table_near_misses(row):
+    assert secret_rule(row) is None, row
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["run --password abc", "run --token=abc", "x --client-secret   abc", "--verbose --password abc", "--api-key = abc",
+     "tool --secret 'abc'", "--sig abc"],
+)
+def test_rule_3_a_flag_with_a_sensitive_name_and_a_value_is_a_hit(line):
+    assert secret_rule(line) is not None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["run --password", "run --password=", "run --password \"\"", "run --verbose abc", "run --tokenless-x", "---", "run -password abc",
+     "run --signal abc"],
+)
+def test_rule_3_flag_near_misses(line):
+    assert secret_rule(line) is None, line
+
+
+@pytest.mark.parametrize(
+    "text",
+    [PEM, PEM_PUBLIC, "x\n" + PEM + "\ny", AKIA, ASIA, "k=" + GH, GH_PAT, GL, SLACK, AIZA, LONG_MIXED, "p/" + LONG_MIXED + "/q",
+     "gh" + "s_" + "z" * 25],
+)
+def test_rule_4_value_shapes(text):
+    assert secret_rule(text) is not None, text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-" * 120,
+        "=" * 120,
+        "0123456789abcdef" * 8,  # a long lower-case hex string
+        ("aB3" * 40)[:99],
+        "A" * 100,
+        "a" * 100 + "B",
+        "A1" * 60,
+        "AKIA" + "A" * 15,
+        "ghp_" + "a" * 19,
+        "AIza" + "a" * 19,
+        "-----BEGIN-----",
+        "xoxz-1",
+        "github_pat",
+        "glpat",
+    ],
+)
+def test_rule_4_near_misses(text):
+    assert secret_rule(text) is None, text
+
+
+def test_the_marker_text_itself_is_not_a_secret_shape():
+    for marker in MARKERS:
+        assert secret_rule(marker) is None
+        assert secret_rule("note " + marker + " end") is None
+
+
+def test_crlf_and_lone_cr_are_line_ends():
+    assert secret_rule("a\r\ntoken: abc\r\nb") is not None
+    assert secret_rule("a\rtoken: abc\rb") is not None
+    assert secret_rule("a\r\ntoken:\r\nabc") is None  # the value is on the next line
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("password", True), ("apiKey", True), ("tls.key", True), ("client_secret", True), ("secret", True),
+        ("my-secret-thing", True), ("keyData", True), ("key_data", True), ("userInfo", True), ("ConnectionString", True),
+        ("sasToken", True), ("sig", True), ("Signature", True), ("SIG", True),
+        ("signal", False), ("signatures", False), ("sigma", False), ("key", False), ("data", False), ("name", False),
+        ("retention.ms", False), ("info", False), ("user", False),
+    ],
+)
+def test_the_overlay_sensitive_name_predicate(name, expected):
+    assert overlay_sensitive_name(name) is expected
+
+
+@pytest.mark.parametrize("char", ["\x00", "\x01", "\x08", "\x0b", "\x0c", "\r", "\x1b", "\x1f", "\x7f", "\x80", "\x85", "\x9f"])
+def test_control_characters_are_found(char):
+    assert has_control_character("a" + char + "b")
+
+
+def test_line_feed_tab_and_ordinary_text_are_not_control_characters():
+    assert not has_control_character("a\nb\tc d é ü 日本    ")
+    assert not has_control_character("")
+
+
+ADVERSARIAL = {
+    "assign-repeat": "a=" * 100_000,
+    "assign-colon": "a:" * 100_000,
+    "one-long-token": "a" * 200_000,
+    "name-and-spaces": "x" + " " * 200_000,
+    "name-spaces-repeat": "x" + " " * 99 + ("x" + " " * 99) * 2000,
+    "pipe-repeat": "|a" * 100_000,
+    "pipe-secret": "|token" * 33_000,
+    "flag-repeat": "--a " * 50_000,
+    "flag-sensitive-empty": "--token=" * 25_000,
+    "flag-one-token": "--a=" * 50_000,
+    "quote-run": "token:" + "'" * 200_000,
+    "mixed-run": "aB1" * 66_000,
+    "dashes": "-" * 200_000,
+    "pem-start": "-----BEGIN " + "A" * 200_000,
+    "prefixes": "AKIA" * 50_000,
+    "gh": "ghp_" * 50_000,
+    "bearer": "Bearer " + " " * 200_000,
+    "bearer-repeat": "Bearer " * 28_000,
+    "password-spaces": "password" + " " * 200_000,
+    "userinfo": "://" * 66_000,
+    "userinfo-long": "://" + "a" * 200_000,
+    "jwt": "eyJ" + "a" * 200_000,
+    "jwt-dots": ("eyJaaaaaaaaa." * 15_000),
+    "kind-secret": "kind: " + " " * 200_000,
+    "newlines": "a\n" * 100_000,
+}
+
+
+@pytest.mark.parametrize("name", sorted(ADVERSARIAL))
+def test_a_200_kb_adversarial_line_is_scanned_in_linear_time(name):
+    text = ADVERSARIAL[name]
+    assert len(text) >= 190_000
+    started = time.perf_counter()
+    secret_rule(text)
+    has_control_character(text)
+    elapsed = time.perf_counter() - started
+    assert elapsed < 5.0, (name, elapsed)
