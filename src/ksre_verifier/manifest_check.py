@@ -9,8 +9,6 @@ from __future__ import annotations
 import fnmatch
 from typing import Any
 
-import yaml
-
 from . import results
 from .config_check import catalogue_findings, invariant_findings, kafka_line
 from .context import Context
@@ -22,6 +20,7 @@ from .phase1 import MISSING, UNSATISFIABLE, Finding, block_or_repair, finish
 from .pinned_data import KAFKA_VERSION, catalogue_pin, schema_document, strimzi_forbidden
 from .schema_walk import validate_instance
 from .secret_scan import is_secret_kind
+from .strict_yaml import load_strict
 
 _CRDS = {
     ("kafka.strimzi.io", "Kafka"): "Kafka.kafka.strimzi.io.json",
@@ -42,66 +41,7 @@ _CONFIG_PATHS = (
 )
 
 
-_YAML_DEPTH = 32
 _SECRET_READ_VERBS = frozenset({"get", "list", "watch", "edit"})
-
-
-class _Loader(yaml.SafeLoader):
-    """One YAML document, unique string keys, and a hard depth bound. Cyclic aliases become errors."""
-
-    def __init__(self, stream):
-        super().__init__(stream)
-        self._compose_depth = 0
-        self._construct_depth = 0
-
-    def compose_node(self, parent, index):  # type: ignore[override]
-        self._compose_depth += 1
-        if self._compose_depth > _YAML_DEPTH:
-            raise yaml.YAMLError("manifest yaml exceeds the depth bound")
-        try:
-            return super().compose_node(parent, index)
-        finally:
-            self._compose_depth -= 1
-
-    def construct_object(self, node, deep=False):  # type: ignore[override]
-        self._construct_depth += 1
-        if self._construct_depth > _YAML_DEPTH:
-            raise yaml.YAMLError("manifest yaml exceeds the depth bound")
-        try:
-            return super().construct_object(node, deep)
-        finally:
-            self._construct_depth -= 1
-
-    def construct_mapping(self, node, deep=False):  # type: ignore[override]
-        seen: list[str] = []
-        for key_node, _value_node in node.value:
-            if key_node.tag == "tag:yaml.org,2002:merge":
-                continue
-            key = self.construct_object(key_node, deep=True)
-            if not isinstance(key, str) or key in seen:
-                raise yaml.YAMLError("duplicate or non-string mapping key")
-            seen.append(key)
-        return super().construct_mapping(node, deep)
-
-
-_Loader.yaml_implicit_resolvers = {
-    key: [item for item in value if item[0] != "tag:yaml.org,2002:timestamp"]
-    for key, value in yaml.SafeLoader.yaml_implicit_resolvers.items()
-}
-
-
-def _jsonish(value: Any, depth: int = 0) -> bool:
-    if depth > _YAML_DEPTH:
-        return False
-    if value is None or isinstance(value, (str, bool, int)):
-        return True
-    if isinstance(value, float):
-        return value == value and value not in (float("inf"), float("-inf"))
-    if isinstance(value, list):
-        return all(_jsonish(item, depth + 1) for item in value)
-    if isinstance(value, dict):
-        return all(isinstance(key, str) and _jsonish(item, depth + 1) for key, item in value.items())
-    return False
 
 
 def parse_manifest_yaml(text: str) -> dict[str, Any] | None:
@@ -110,13 +50,8 @@ def parse_manifest_yaml(text: str) -> dict[str, Any] | None:
     Duplicate keys, a second document, a cyclic alias, and nesting past the depth bound are rejected.
     The returned value contains no loader state.
     """
-    try:
-        documents = [item for item in yaml.load_all(text, _Loader) if item is not None]
-    except (yaml.YAMLError, RecursionError):
-        return None
-    if len(documents) != 1 or not isinstance(documents[0], dict) or not _jsonish(documents[0]):
-        return None
-    return documents[0]
+    document = load_strict(text)
+    return document if isinstance(document, dict) else None
 
 
 def _split_api(api_version: str) -> tuple[str, str] | None:
