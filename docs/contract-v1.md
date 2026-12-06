@@ -1247,7 +1247,9 @@ HTTP:
     `lookup_fact_frames` and `lookup_kb` routes, and,
     for a body that decoded to an object and then failed the section 2.3 limits (nesting depth, `NaN`
     or `Infinity`, size), the same derivation as the core's (`proposal` only for `gate_context`
-    exactly `"proposal"`), so HTTP and the in-process core answer byte-identical envelopes for the same request (nesting depth and size give the same envelope over MCP; a non-finite number never reaches the verifier over MCP, see 2.3). For a
+    exactly `"proposal"`), so HTTP and the in-process core answer byte-identical envelopes for the same request (nesting depth and size give the same envelope over MCP; a non-finite number never reaches the verifier over MCP, see 2.3).
+    For `evaluate_risk` the HTTP transport applies the block floor of 13.7 to these rejections of a decoded body, as the core
+    does over MCP, so that stdio and HTTP answer the same envelope when `deterministic_result` says `block`. For a
     rejection before the body is decoded (an unparsable body, duplicate keys, invalid UTF-8, and 413,
     414, 415, 421, 431, or a bad `Content-Length`) the gate is unknowable: the reply is built for
     `tool-execution`, the strictest context (a `plan_diagnostics`, `lookup_fact_frames` or `lookup_kb`

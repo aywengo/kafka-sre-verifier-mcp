@@ -213,6 +213,12 @@ def make_handler(
 
         def _reject(self, status: int, code: str = "malformed-payload", tool: str | None = None, started: float | None = None, nbytes: int | None = None, gate: str | None = None) -> None:
             envelope = transport_failure_envelope(code, tool, gate)
+            if tool == TOOL_EVALUATE_RISK:
+                # The block floor of ``evaluate_risk`` also covers the answers made here (stdio floors them in the core);
+                # ``send_error`` can get here before ``_guard`` has set the arguments.
+                arguments = getattr(self, "_arguments", None)
+                if arguments is not None:
+                    envelope = floor_envelope(envelope, arguments)
             self._write(status, envelope)
             self._log("rejected", envelope, nbytes, started if started is not None else time.perf_counter())
 
