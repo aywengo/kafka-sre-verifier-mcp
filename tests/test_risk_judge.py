@@ -855,13 +855,13 @@ def test_evaluate_risk_with_a_judge_gets_the_judge_budget_on_top_of_the_deadline
     envelope = run(verifier, request(det_result("pass", "tool-execution")))
     assert time.monotonic() - started < 0.3 + 3000 / 1000 + 5.0  # the outer budget is the deadline plus the judge budget
     assert_fail_safe(envelope, "tool-execution", "mutation", "timeout", det_result("pass", "tool-execution"))  # not evaluation-timeout
-    # Another tool keeps the plain deadline even though a judge (with a long budget) is configured.
+    # Another tool keeps the plain deadline even though a judge (with a 30 s budget) is configured: a wrong budget would end at 30.3 s.
     release = threading.Event()
 
     def stuck(*args, **kwargs):
-        release.wait(30)
+        release.wait(60)
 
-    other = Verifier(deadline_seconds=0.3, judge=StubJudge(timeout_ms=3000), resolve_ownership=stuck)
+    other = Verifier(deadline_seconds=0.3, judge=StubJudge(timeout_ms=30000), resolve_ownership=stuck)
     started = time.monotonic()
     try:
         timed_out = other.evaluate("check_action", base_args(datetime.now(timezone.utc)))
@@ -884,6 +884,16 @@ def test_a_real_judge_slower_than_the_deadline_is_still_decided_by_the_policy(fa
     envelope = run(verifier, request(det, "tool-execution", "mutation"))
     assert_fail_safe(envelope, "tool-execution", "mutation", "timeout", det)
     assert "failure_mode" not in envelope["result"]
+
+
+def test_a_hanging_judge_with_a_budget_longer_than_the_deadline_is_a_fail_safe_escalate_and_not_an_evaluation_timeout(fake):
+    fake.hang()
+    verifier = Verifier(deadline_seconds=0.5, judge=JudgeClient(fake.url, MODEL, 2000))
+    det = det_result("pass", "tool-execution")
+    envelope = run(verifier, request(det, "tool-execution", "mutation"))
+    assert envelope["result"]["verdict"] == "escalate" and "failure_mode" not in envelope["result"]
+    assert rules(envelope) == [] and envelope["details"]["judge"]["failure"] == "timeout"
+    assert envelope["details"]["judge"]["status"] == "failed"
 
 
 def test_a_real_hanging_judge_is_decided_by_the_policy_with_the_default_deadline(fake):

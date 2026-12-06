@@ -60,6 +60,8 @@ OPENER_NAMES = {
     "sock_connect", "connect_tcp", "connect_unix", "create_udp_socket", "create_connected_udp_socket", "connect_ex", "connect",
 }
 FORBIDDEN_MODULES_EVERYWHERE = {
+    # other ways to a socket, a foreign call or the import machinery, and the HTTP/ASGI client and server stacks
+    "_socket", "ctypes", "builtins", "httpcore", "h11", "httpx_sse", "uvicorn", "starlette", "mcp.client",
     "shutil", "tempfile", "ftplib", "smtplib", "telnetlib", "multiprocessing", "ssl", "poplib", "imaplib", "nntplib", "xmlrpc",
 }
 
@@ -88,8 +90,12 @@ def is_forbidden(name: str, filename: str = "") -> bool:
     return any(name == bad or name.startswith(bad + ".") for bad in banned)
 
 
-def opener_references(tree: ast.AST) -> list[str]:
-    """Every reference to a connection-opening name, however it is spelled: ``x.name``, ``from m import name``, a plain name, a string."""
+def opener_references(tree: ast.AST, strings: bool = True) -> list[str]:
+    """Every reference to a connection-opening name, however it is spelled: ``x.name``, ``from m import name``, a plain name, a string.
+
+    ``strings=False`` leaves out string constants (the argument of a ``getattr``): outside the stdio transport a
+    data table may hold the word ``connect`` (the ``KafkaConnect`` field table of ``manifest_check.py``).
+    """
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr in OPENER_NAMES:
@@ -98,7 +104,7 @@ def opener_references(tree: ast.AST) -> list[str]:
             found.append(node.id)
         elif isinstance(node, ast.alias) and node.name.split(".")[-1] in OPENER_NAMES:
             found.append(node.name)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in OPENER_NAMES:
+        elif strings and isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in OPENER_NAMES:
             found.append(repr(node.value))
     return found
 
@@ -461,6 +467,29 @@ def test_the_outbound_client_does_not_import_asyncio_or_anyio():
 
 def test_the_stdio_transport_references_no_connection_opening_name():
     assert opener_references(ast.parse((SRC / ASYNC_FILE).read_text(encoding="utf-8"))) == []
+
+
+def test_no_product_file_but_the_outbound_client_references_a_connection_opening_name():
+    # Names, attributes and imports in every file; strings too in the stdio transport, which is built on asyncio.
+    # Not applied to the strings of the other files: ``manifest_check.py`` has the table entry ``"connect"`` (a KafkaConnect field).
+    offenders = []
+    for path in sorted(SRC.rglob("*.py")):
+        if path.name == OUTBOUND_CLIENT_FILE:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        offenders += [f"{path.name}: {n}" for n in opener_references(tree, strings=path.name == ASYNC_FILE)]
+    assert offenders == []
+
+
+def test_the_socket_foreign_call_and_client_stack_modules_are_banned_everywhere():
+    for name in ("_socket", "ctypes", "ctypes.util", "builtins", "httpcore", "h11", "httpx_sse", "uvicorn", "starlette.routing", "mcp.client.stdio"):
+        for filename in ("core.py", ASYNC_FILE, LISTEN_ONLY_FILE, OUTBOUND_CLIENT_FILE, ""):
+            assert is_forbidden(name, filename), (name, filename)
+    for name in ("mcp.server", "mcp.server.stdio", "mcp.server.lowlevel", "mcp.types"):
+        assert not is_forbidden(name, ASYNC_FILE), name
+    assert not is_forbidden("mcp.clientele", "core.py") and not is_forbidden("socket", OUTBOUND_CLIENT_FILE)
+    assert [n for n in imported_names(ast.parse((SRC / ASYNC_FILE).read_text(encoding="utf-8"))) if is_forbidden(n, ASYNC_FILE)] == []
+    assert opener_references(ast.parse("x = 'connect'"), strings=False) == [] and opener_references(ast.parse("x.connect")) == [".connect"]
 
 
 def test_the_opener_reference_detector_detects_every_evasion_form():

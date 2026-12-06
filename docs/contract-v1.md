@@ -23,7 +23,8 @@ document says how the service uses them and never restates them as its own vocab
   judge stage (section 13.4), and never at startup. Apart from the two lookup tools (P9) and
   `evaluate_risk`, it only evaluates the JSON it is given against the pinned ontology. The only files
   it reads outside its own package are the directories named by `--bundle-dir` and `--overlay-dir`,
-  once, at startup (P9).
+  once, at startup (P9). How far the tests can prove the single outbound module is stated in section 10
+  (last limitation).
 - P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate`. `check_action`,
   `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate` (section 10).
   `check_config` emits `escalate` only when a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`.
@@ -1520,6 +1521,13 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   test connects to an IPv6 listener.
 - A request that needs a character of the shell-fragment set (4.2) in `proposal`, `context` or
   `deterministic_result` cannot be reviewed (2.9).
+- That one module opens an outbound connection (P1, 13.2) is a statement about the code. It is enforced
+  statically, by per-file module bans (network, TLS, process, foreign-call, `asyncio` and `anyio` outside the stdio
+  transport, among others) and by banning literal references to connection-opening names (attribute, import,
+  plain name; also strings in the stdio transport), and at run time by an audit of the default and of the
+  judge-enabled configuration over a fixed set of calls. A dynamic lookup (an attribute name computed at run
+  time), a foreign-function call or a socket object reached through another module's attribute is not
+  detectable by the static test.
 
 ## 11. Implementation notes that are part of the contract
 
@@ -1924,7 +1932,8 @@ Validation. No flag value is echoed or logged.
 Without `--enable-risk-judge` the module that opens connections is never imported, no judge client
 exists, and the process cannot open an outbound connection (P1). With it the client is created and
 validated at startup and no connection is opened then: the first connection happens inside an
-`evaluate_risk` call that reaches the judge stage (13.4). No other tool ever uses the judge. The
+`evaluate_risk` call that reaches the judge stage (13.4); the limit of what the tests prove about this is
+stated in section 10. No other tool ever uses the judge. The
 `listening` and `kb-loaded` log lines are unchanged and carry nothing about the judge.
 
 ### 13.3 The loopback client
