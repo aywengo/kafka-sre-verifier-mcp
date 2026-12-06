@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import shutil
+import subprocess
+import sys
+import zipfile
 from importlib import resources
+from pathlib import Path
+
+import pytest
 
 from fixture_support import CASES_PATH, MARKERS, TOKEN, base_args, case_by_id, load_suite
 from ksre_verifier.pin import load_pin
@@ -87,10 +95,80 @@ def test_markers_are_literal_and_sec_002_stores_base64():
     assert "KSRE SYNTHETIC SECRET MARKER 10" in text
 
 
-def test_packaged_copy_is_identical():
-    # The wheel force-includes fixtures/v1/cases.json; the source file is the single copy.
-    assert json.loads(CASES_PATH.read_text(encoding="utf-8")) == SUITE
-    assert base_args()["api_version"] == "1"
+PACKAGED = "ksre_verifier/fixtures/v1/cases.json"
+FORCE_INCLUDE = '"fixtures/v1/cases.json" = "ksre_verifier/fixtures/v1/cases.json"'
+REPOSITORY = CASES_PATH.parent.parent.parent
+
+
+def _copy_project(destination: Path, drop_force_include: bool = False) -> Path:
+    """The files a wheel build reads, copied outside the repository so that nothing is ever written in the tree."""
+    destination.mkdir(parents=True)
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy2(REPOSITORY / name, destination / name)
+    shutil.copytree(REPOSITORY / "src", destination / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (destination / "fixtures" / "v1").mkdir(parents=True)
+    shutil.copy2(CASES_PATH, destination / "fixtures" / "v1" / "cases.json")
+    if drop_force_include:
+        text = (destination / "pyproject.toml").read_text(encoding="utf-8")
+        assert FORCE_INCLUDE in text
+        (destination / "pyproject.toml").write_text(text.replace(FORCE_INCLUDE, ""), encoding="utf-8")
+    return destination
+
+
+def _build_wheel(project: Path, out: Path) -> Path:
+    """Build offline with the development environment's own hatchling (no build isolation, nothing downloaded)."""
+    result = subprocess.run(
+        [sys.executable, "-m", "hatchling", "build", "-t", "wheel", "-d", str(out)],
+        cwd=project, capture_output=True, text=True, timeout=300,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    wheels = list(out.glob("*.whl"))
+    assert len(wheels) == 1
+    return wheels[0]
+
+
+@pytest.fixture(scope="session")
+def built_wheel(tmp_path_factory):
+    root = tmp_path_factory.mktemp("wheel")
+    return _build_wheel(_copy_project(root / "project"), root / "dist")
+
+
+READ_PACKAGED = """
+import hashlib, importlib.resources, sys
+root = sys.argv[1]
+sys.path[:] = [root] + [p for p in sys.path if "site-packages" not in p and "dist-packages" not in p]
+import ksre_verifier
+assert ksre_verifier.__file__.startswith(root), "the package was not read from the unpacked wheel"
+package = importlib.resources.files("ksre_verifier")
+for name in ("ontology_pin.json", "schemas/check_action.input.json", "schemas/check_action.output.json",
+             "schemas/plan_diagnostics.input.json", "schemas/plan_diagnostics.output.json"):
+    node = package
+    for part in name.split("/"):
+        node = node / part
+    assert node.is_file() and node.read_bytes(), name
+cases = package / "fixtures" / "v1" / "cases.json"
+print(hashlib.sha256(cases.read_bytes()).hexdigest())
+"""
+
+
+def test_the_wheel_carries_a_byte_identical_copy_of_the_fixture_file(built_wheel):
+    with zipfile.ZipFile(built_wheel) as archive:
+        assert archive.read(PACKAGED) == CASES_PATH.read_bytes()
+
+
+def test_the_unpacked_wheel_serves_the_fixture_file_and_the_resources_on_its_own(built_wheel, tmp_path):
+    with zipfile.ZipFile(built_wheel) as archive:
+        archive.extractall(tmp_path)
+    result = subprocess.run([sys.executable, "-I", "-c", READ_PACKAGED, str(tmp_path)], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.strip() == hashlib.sha256(CASES_PATH.read_bytes()).hexdigest()
+
+
+def test_a_wheel_built_without_the_force_include_lacks_the_fixture_file(tmp_path):
+    """Negative control: the checks above would fail for a project that loses its force-include."""
+    wheel = _build_wheel(_copy_project(tmp_path / "project", drop_force_include=True), tmp_path / "dist")
+    with zipfile.ZipFile(wheel) as archive:
+        assert PACKAGED not in archive.namelist()
 
 
 def test_schema_and_pin_resources_are_packaged():
