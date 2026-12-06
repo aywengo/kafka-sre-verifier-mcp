@@ -195,7 +195,7 @@ class Verifier:
         if scan_args is args and tool == env.TOOL_CHECK_MANIFEST and isinstance(manifest_text, str):
             return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml")
         # Stage 4: forbidden operations: a shell fragment anywhere (both tools), then the verbs.
-        fragment = forbidden.shell_fragment_path(args)
+        fragment = forbidden.shell_fragment_path(args, yaml_exempt=tool == env.TOOL_CHECK_MANIFEST)
         if fragment is not None:
             return env.build(
                 tool, results.forbidden(gate, forbidden.SHELL_FRAGMENT, "cited", sanitize_path(tool, fragment))

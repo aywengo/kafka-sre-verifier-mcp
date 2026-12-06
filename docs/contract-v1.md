@@ -438,6 +438,12 @@ for `check_action` when the raw object has a string `action.verb` (compared lowe
   `action`, `target`, a fact's `id`, `target`, `evidence_ref` and `parent_reference`, and anything
   below them) blocks on any `$`.
 
+  One exception: for `check_manifest`, a top-level string `manifest_yaml` is not checked as raw text,
+  because line breaks and YAML punctuation are document structure. The parsed document is checked
+  instead (every key, and string values other than their line breaks), and a document that does not
+  parse is rejected later as `malformed-payload`. For every other tool a `manifest_yaml` string is
+  an ordinary top-level value and is checked like any other.
+
   A request whose top level, `evidence`, an evidence fact, `ownership_observation` or
   `parent_reference` has an unexpected type is not skipped: whatever is not the expected container
   is scanned in full, keys and string values (the scan runs before the schema).
