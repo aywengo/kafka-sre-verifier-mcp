@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -179,7 +180,15 @@ def test_the_record_definition_in_the_output_schema_is_the_record_schema(tool):
 def test_the_new_output_schemas_share_the_ontology_and_verdict_definitions_of_plan_diagnostics(tool):
     reference = load_schema("plan_diagnostics", "output")
     schema = load_schema(tool, "output")
-    assert schema["$defs"]["ontology"] == reference["$defs"]["ontology"]
+    # The two new schemas bound the strings that the shared block leaves open; every other keyword is the same.
+    bounds = {"package": 100, "repository": 200, "version": 32, "release_tag": 100}
+    ontology, shared = schema["$defs"]["ontology"], reference["$defs"]["ontology"]
+    assert {k: v for k, v in ontology.items() if k != "properties"} == {k: v for k, v in shared.items() if k != "properties"}
+    assert set(ontology["properties"]) == set(shared["properties"])
+    for name, sub in ontology["properties"].items():
+        expected = {k: v for k, v in sub.items() if k != "maxLength"}
+        assert expected == shared["properties"][name], name
+        assert sub.get("maxLength") == bounds.get(name), name
     assert schema["$defs"]["verdict_payload"] == reference["$defs"]["verdict_payload"]
     assert schema["properties"]["ontology"] == reference["properties"]["ontology"]
     assert schema["properties"]["tool"] == {"const": tool}
@@ -187,24 +196,38 @@ def test_the_new_output_schemas_share_the_ontology_and_verdict_definitions_of_pl
     assert set(schema["required"]) == {"api_version", "tool", "result", "details", "ontology", "grants_write_authority"}
 
 
+def _bounded_pattern(pattern: Any) -> bool:
+    """A pattern whose every quantifier is a bound: no ``+``, ``*`` or open ``{n,}`` outside a character class."""
+    if not isinstance(pattern, str):
+        return False
+    text = re.sub(r"\\.", "", pattern)  # escapes
+    text = re.sub(r"\[[^\]]*\]", "[]", text)  # character classes
+    return re.search(r"[+*]|\{\d+,\}", text) is None
+
+
+def test_the_bounded_pattern_helper_detects():
+    assert _bounded_pattern("^[0-9a-f]{40}$(?!\\n)") and _bounded_pattern("^sha256:[0-9a-f]{64}$(?!\\n)")
+    assert not _bounded_pattern("^[0-9]+$") and not _bounded_pattern("^a*$") and not _bounded_pattern("^a{2,}$")
+    assert not _bounded_pattern(None)
+
+
 @pytest.mark.parametrize("tool", NEW_TOOLS)
 @pytest.mark.parametrize("kind", ["input", "output"])
 def test_every_object_is_closed_and_every_string_and_array_is_bounded(tool, kind):
     schema = _raw(f"{tool}.{kind}.json")
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema" and schema["additionalProperties"] is False
-    # ``ontology`` is the envelope block shared by every output schema; its strings are the existing ones.
-    shared = [schema["$defs"]["ontology"]] if kind == "output" else []
-    inside_shared = {id(n) for root in shared for n in _walk(root)}
+    # The ``ontology`` block is walked like everything else: its strings are bounded in these two schemas.
+    inside_shared: set[int] = set()
     for node in _walk(schema):
-        if id(node) in inside_shared:
-            continue
         if node.get("type") == "object" and "properties" in node:
             assert node.get("additionalProperties") is False
             assert node.get("required") is not None or kind == "input"
         if node.get("type") == "array":
             assert "maxItems" in node
         if node.get("type") == "string" or "string" in (node.get("type") if isinstance(node.get("type"), list) else []):
-            assert "maxLength" in node or "pattern" in node, node
+            # Output: every string has a length bound or a pattern whose quantifiers are all bounded. Input strings
+            # keep the older rule (a ``pattern`` is enough; the decoding limits bound the request itself).
+            assert "maxLength" in node or (_bounded_pattern(node.get("pattern")) if kind == "output" else "pattern" in node), node
         if "pattern" in node:
             assert node["pattern"].endswith("$(?!\\n)"), node["pattern"]
         if node.get("type") == "integer":

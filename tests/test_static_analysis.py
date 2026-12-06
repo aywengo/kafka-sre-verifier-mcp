@@ -26,7 +26,13 @@ FORBIDDEN_CALLS = {
     # Write-capable calls: the verifier changes nothing on disk.
     ("os", "write"), ("os", "mkdir"), ("os", "makedirs"), ("os", "symlink"), ("os", "link"), ("os", "chmod"),
     ("os", "chown"), ("os", "utime"), ("os", "truncate"), ("os", "mkfifo"), ("os", "mknod"), ("os", "ftruncate"),
+    ("os", "pwrite"), ("os", "pwritev"), ("os", "writev"), ("os", "fchmod"), ("os", "fchown"), ("os", "lchown"),
+    ("os", "removedirs"), ("os", "renames"), ("os", "sendfile"),
 }
+#: Modules that are ``os`` under another name.
+OS_MODULES = {"os", "posix"}
+#: Calls (by plain or attribute name) that open a file for writing or logging to a file.
+FORBIDDEN_CALL_NAMES = {"FileIO", "FileHandler", "RotatingFileHandler", "WatchedFileHandler", "TimedRotatingFileHandler"}
 #: Names that ``from os import <name>`` must not bring in (``open`` is checked by its own rule).
 FORBIDDEN_OS_NAMES = {attr for module, attr in FORBIDDEN_CALLS if module == "os"} | {"open", "fdopen"}
 #: ``os.open`` is allowed in this one module only, and only with flags built from these attributes.
@@ -39,7 +45,10 @@ FORBIDDEN_ATTRIBUTES = {
     "write_text", "write_bytes", "connect", "connect_ex", "create_connection", "sendto", "urlopen",
     "mkdir", "touch", "unlink", "rename", "symlink_to", "hardlink_to",
 }
-FORBIDDEN_MODULES_EVERYWHERE = {"shutil", "tempfile", "ftplib", "smtplib", "telnetlib", "multiprocessing"}
+# ``asyncio`` is deliberately not listed: ``mcp_stdio.py`` runs the stdio MCP server on it.
+FORBIDDEN_MODULES_EVERYWHERE = {
+    "shutil", "tempfile", "ftplib", "smtplib", "telnetlib", "multiprocessing", "ssl", "poplib", "imaplib", "nntplib", "xmlrpc",
+}
 
 
 def imported_names(tree: ast.AST) -> set[str]:
@@ -85,14 +94,10 @@ def test_no_dynamic_imports_or_process_calls():
                 if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and (func.value.id, func.attr) in FORBIDDEN_CALLS:
                     offenders.append(f"{path.name}: {func.value.id}.{func.attr}")
                 if isinstance(func, ast.Name) and func.id in {"__import__", "eval", "exec", "open"}:
-                    # open() is only used to read the collectors document; nothing may open a file for writing.
-                    if func.id == "open":
-                        modes = [a.value for a in node.args[1:2] if isinstance(a, ast.Constant)]
-                        modes += [k.value.value for k in node.keywords if k.arg == "mode" and isinstance(k.value, ast.Constant)]
-                        if any(set(str(m)) & set("wax+") for m in modes):
-                            offenders.append(f"{path.name}: open for writing")
-                    else:
+                    # open() is judged by ``builtin_open_offenders``; the others are never allowed.
+                    if func.id != "open":
                         offenders.append(f"{path.name}: {func.id}")
+        offenders += [f"{path.name}: {n}" for n in builtin_open_offenders(tree)]
     assert offenders == []
 
 
@@ -179,18 +184,28 @@ def _flag_names(node: ast.AST) -> set[str] | None:
     return None
 
 
-def _is_os_call(node: ast.Call, name: str) -> bool:
+def os_aliases(tree: ast.AST) -> set[str]:
+    """Local names that are bound to ``os`` (or ``posix``): ``import os``, ``import os as o``, ``import posix as p``."""
+    names = {"os"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.asname or alias.name for alias in node.names if alias.name in OS_MODULES)
+    return names
+
+
+def _is_os_call(node: ast.Call, name: str, aliases: frozenset[str] | set[str] = frozenset({"os"})) -> bool:
     func = node.func
-    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "os" and func.attr == name
+    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in aliases and func.attr == name
 
 
 def os_open_offenders(tree: ast.AST, filename: str) -> list[str]:
     """``os.open`` outside ``kb_fs.py``, or with flags that are not a ``|`` of the allowed ``os.O_*`` literals."""
     found = []
+    aliases = os_aliases(tree)
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "os" and any(a.name == "open" for a in node.names):
+        if isinstance(node, ast.ImportFrom) and node.module in OS_MODULES and any(a.name == "open" for a in node.names):
             found.append("from os import open")
-        if not (isinstance(node, ast.Call) and _is_os_call(node, "open")):
+        if not (isinstance(node, ast.Call) and _is_os_call(node, "open", aliases)):
             continue
         if filename != OS_OPEN_FILE:
             found.append("os.open outside " + OS_OPEN_FILE)
@@ -208,24 +223,60 @@ def _write_mode(node: ast.Call, position: int) -> bool:
     return any(set(str(m)) & set("wax+") for m in modes)
 
 
-def write_offenders(tree: ast.AST) -> list[str]:
-    """Write-capable ``os`` calls, ``from os import <write call>``, and ``fdopen`` / ``.open`` in a write mode."""
+def builtin_open_offenders(tree: ast.AST) -> list[str]:
+    """A builtin ``open`` call whose mode may write: a mode with ``w``, ``a``, ``x`` or ``+``, or one that is not a
+    string constant (a variable, an expression, ``*args`` or ``**kwargs``)."""
     found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "os":
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open"):
+            continue
+        if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+            found.append("open with unpacked arguments")
+            continue
+        mode = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "mode"), None)
+        if mode is None:
+            continue
+        if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
+            found.append("open with a mode that is not a string constant")
+        elif set(mode.value) & set("wax+"):
+            found.append("open for writing")
+    return found
+
+
+def write_offenders(tree: ast.AST) -> list[str]:
+    """Write-capable ``os`` calls (also through an alias), ``from os import <write call>``, ``getattr(os, ...)``,
+    ``FileIO`` and file log handlers, and ``fdopen`` / ``.open`` in a write mode."""
+    found = []
+    aliases = os_aliases(tree)
+    imported: dict[str, str] = {}  # local name -> the os attribute it was imported as
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in OS_MODULES:
             found += [f"from os import {a.name}" for a in node.names if a.name in FORBIDDEN_OS_NAMES]
+            imported.update({a.asname or a.name: a.name for a in node.names})
+    for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-            if (func.value.id, func.attr) in FORBIDDEN_CALLS:
+            if func.value.id in aliases and ("os", func.attr) in FORBIDDEN_CALLS:
+                found.append(f"os.{func.attr}")
+            elif func.value.id not in aliases and (func.value.id, func.attr) in FORBIDDEN_CALLS:
                 found.append(f"{func.value.id}.{func.attr}")
+        if isinstance(func, ast.Name) and imported.get(func.id) in FORBIDDEN_OS_NAMES - {"open"}:
+            found.append(f"{func.id}() from os")
         if isinstance(func, ast.Attribute) and func.attr in FORBIDDEN_ATTRIBUTES:
             found.append(f".{func.attr}")
-        if _is_os_call(node, "fdopen"):
+        if _is_os_call(node, "fdopen", aliases):
             found.append("os.fdopen")  # no module may wrap a descriptor into a file object
-        if isinstance(func, ast.Attribute) and func.attr == "open" and not _is_os_call(node, "open") and _write_mode(node, 0):
+        if isinstance(func, ast.Attribute) and func.attr == "open" and not _is_os_call(node, "open", aliases) and _write_mode(node, 0):
             found.append(".open for writing")
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        if name in FORBIDDEN_CALL_NAMES:
+            found.append(f"{name}")
+        if isinstance(func, ast.Name) and func.id == "getattr" and node.args:
+            target = node.args[0]
+            if isinstance(target, ast.Name) and target.id in aliases:
+                found.append("getattr(os, ...)")
     return found
 
 
@@ -244,7 +295,8 @@ def test_os_open_is_called_in_one_module_with_allowed_flags_only():
     for path in sorted(SRC.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         offenders += [f"{path.name}: {n}" for n in os_open_offenders(tree, path.name)]
-        if any(isinstance(n, ast.Call) and _is_os_call(n, "open") for n in ast.walk(tree)):
+        aliases = os_aliases(tree)
+        if any(isinstance(n, ast.Call) and _is_os_call(n, "open", aliases) for n in ast.walk(tree)):
             used_in.add(path.name)
     assert offenders == []
     assert used_in == {OS_OPEN_FILE}
@@ -301,3 +353,53 @@ def test_the_write_call_rule_detects():
         assert write_offenders(ast.parse(f"p.open({mode})")) == [".open for writing"], mode
     assert write_offenders(ast.parse("p.open('r')\np.open()\nroot.open(path)\nos.read(fd, 1)\nos.close(fd)\nos.fstat(fd)")) == []
     assert write_offenders(ast.parse("import os\nos.open(p, os.O_RDONLY)")) == []
+
+
+def test_the_write_call_rule_resolves_aliases_and_the_new_calls():
+    for call in ("pwrite", "pwritev", "writev", "fchmod", "fchown", "lchown", "removedirs", "renames", "sendfile"):
+        assert f"os.{call}" in write_offenders(ast.parse(f"import os\nos.{call}(a, b)")), call
+        assert write_offenders(ast.parse(f"from os import {call}")) == [f"from os import {call}"], call
+        assert f"os.{call}" in write_offenders(ast.parse(f"import os as o\no.{call}(a, b)")), call
+        assert write_offenders(ast.parse(f"from os import {call} as w\nw(a, b)")) == [f"from os import {call}", "w() from os"], call
+    assert write_offenders(ast.parse("import os as o\no.write(1, b'')")) == ["os.write"]
+    assert write_offenders(ast.parse("import posix as p\np.write(1, b'')")) == ["os.write"]
+    assert write_offenders(ast.parse("from os import write as w\nw(1, b'')")) == ["from os import write", "w() from os"]
+    assert write_offenders(ast.parse("import os as o\no.read(1, 1)\no.close(1)\no.fstat(1)")) == []
+    assert os_open_offenders(ast.parse("import os as o\no.open(p, o.O_RDONLY)"), "core.py") == ["os.open outside kb_fs.py"]
+    assert os_open_offenders(ast.parse("import os as o\no.open(p, o.O_WRONLY)"), OS_OPEN_FILE) == ["os.open with flags that are not allowed literals"]
+
+
+def test_the_open_mode_rule_detects():
+    assert builtin_open_offenders(ast.parse("open(p)\nopen(p, 'r')\nopen(p, 'rb')\nopen(p, mode='rt')")) == []
+    for bad, expected in (
+        ("open(p, 'w')", "open for writing"),
+        ("open(p, mode='a')", "open for writing"),
+        ("open(p, 'r+')", "open for writing"),
+        ("open(p, mode)", "open with a mode that is not a string constant"),
+        ("open(p, mode=m)", "open with a mode that is not a string constant"),
+        ("open(p, 'r' + x)", "open with a mode that is not a string constant"),
+        ("open(p, MODE)", "open with a mode that is not a string constant"),
+        ("open(*args)", "open with unpacked arguments"),
+        ("open(p, **kw)", "open with unpacked arguments"),
+    ):
+        assert builtin_open_offenders(ast.parse(bad)) == [expected], bad
+
+
+def test_file_handle_constructors_and_getattr_on_os_are_offenders():
+    for text in (
+        "import io\nio.FileIO(p, 'w')", "from io import FileIO\nFileIO(p)", "import logging\nlogging.FileHandler(p)",
+        "from logging.handlers import RotatingFileHandler\nRotatingFileHandler(p)", "FileHandler(p)",
+    ):
+        assert write_offenders(ast.parse(text)), text
+    assert write_offenders(ast.parse("import os\ngetattr(os, 'write')(1, b'')")) == ["getattr(os, ...)"]
+    assert write_offenders(ast.parse("import os as o\ngetattr(o, name)")) == ["getattr(os, ...)"]
+    assert write_offenders(ast.parse("getattr(result, 'status', None)\nlogging.StreamHandler()")) == []
+
+
+def test_network_and_tls_modules_are_banned_everywhere_and_asyncio_is_not():
+    for name in ("ssl", "ftplib", "smtplib", "poplib", "imaplib", "nntplib", "xmlrpc.client", "telnetlib"):
+        assert is_forbidden(name, "core.py") and is_forbidden(name, LISTEN_ONLY_FILE), name
+    # ``mcp_stdio.py`` is built on asyncio, so it cannot be banned: stated here so the choice is visible.
+    imports = ast.parse((SRC / "mcp_stdio.py").read_text(encoding="utf-8"))
+    assert "asyncio" in imported_names(imports)
+    assert not is_forbidden("asyncio", "mcp_stdio.py")

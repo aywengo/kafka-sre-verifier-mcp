@@ -68,8 +68,11 @@ sys.path.insert(0, sys.argv[3])
 from ksre_verifier.core import Verifier
 from ksre_verifier.kb import KnowledgeBase
 
+from ksre_verifier.kb import load_knowledge_base
+
 kb = KnowledgeBase.from_paths(sys.argv[1], sys.argv[2])
 verifier = Verifier(kb=kb)
+startup = Verifier(kb=load_knowledge_base(sys.argv[1], sys.argv[2]))  # the CLI's own startup path
 A = {"api_version": "1"}
 requests = [
     ("lookup_fact_frames", A | {"component": "kafka"}),
@@ -83,8 +86,10 @@ requests = [
     ("lookup_kb", A | {"query": "isr", "expected_kb_manifest_sha256": "0" * 64}),
 ]
 verdicts = [verifier.evaluate(tool, arguments)["result"]["verdict"] for tool, arguments in requests]
+startup_verdicts = [startup.evaluate(tool, arguments)["result"]["verdict"] for tool, arguments in requests]
 report = {
     "verdicts": verdicts,
+    "startup_verdicts": startup_verdicts,
     "kafka_sre_rag_imported": "kafka_sre_rag" in sys.modules,
     "violations": violations,
     "reads": reads[0],
@@ -116,6 +121,7 @@ def test_loading_and_lookups_make_no_network_call_and_no_write():
     assert violations == []
     assert report["violations"] == []
     assert report["verdicts"] == ["pass", "pass", "pass", "repair", "pass", "pass", "repair", "block", "repair"]
+    assert report["startup_verdicts"] == report["verdicts"]  # ``load_knowledge_base`` ran under the same hook
     assert report["kafka_sre_rag_imported"] is False
     assert report["reads"] > 20  # the hook was live: every fixture file was opened for reading
 
