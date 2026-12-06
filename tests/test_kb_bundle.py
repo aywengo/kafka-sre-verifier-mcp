@@ -1325,6 +1325,13 @@ def test_a_format_character_refuses_the_frame_as_secret_shaped(tmp_path, field, 
     assert bundle.refused == kb_bundle.RefusedCounts(1, 0, 0)
 
 
+def test_a_claim_that_starts_with_a_dotted_sensitive_name_and_a_sentence_is_served(tmp_path):
+    claim = "ssl.keystore." + "password is the password of the key store.\nsasl.oauthbearer.token.endpoint.url names the token endpoint."
+    bundle = load_bundle(plain(tmp_path, with_frames(Frame("synth-kafka-0100", "fact", "kafka", "T", claim))), COLLECTORS)
+    assert bundle.refused == kb_bundle.RefusedCounts(0, 0, 0)
+    assert any(r.id == "synth-kafka-0100" and r.text == claim for r in bundle.records)
+
+
 def test_line_feed_and_tab_are_allowed_in_frame_text(tmp_path):
     frame = Frame("synth-kafka-0100", "fact", "kafka", "T", "First line.\nSecond\tline.", "Cond\nition")
     bundle = load_bundle(plain(tmp_path, with_frames(frame)), COLLECTORS)

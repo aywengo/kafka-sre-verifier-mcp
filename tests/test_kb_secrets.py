@@ -367,8 +367,17 @@ def test_a_properties_line_near_miss_is_served(line):
     assert secret_rule(line) is None, line
 
 
-def test_a_prose_sentence_that_starts_with_a_dotted_sensitive_name_is_refused_on_purpose():
-    assert secret_rule("ssl.keystore." + "password is the password of the key store") is not None
+@pytest.mark.parametrize(
+    "line",
+    [
+        "ssl.keystore." + "password is the password of the key store",
+        "sasl.oauthbearer." + "token endpoint is set per cluster",
+        "ssl.key." + "password 'two words'",
+        "  ssl.key." + "password must be rotated",
+    ],
+)
+def test_a_dotted_sensitive_name_that_continues_as_a_sentence_is_not_a_property(line):
+    assert secret_rule(line) is None, line
 
 
 @pytest.mark.parametrize("name", ["DB_PASS", "db.pass", "dbPass", "my-pass", "PASS", "bypass", "compass"])
@@ -423,7 +432,7 @@ NEXT_LINE_HITS = [
     "api" + "Key:\n\n   hunter2",
     "token = \nx1",
     "\"client_" + "secret\":\n- x1",
-    "see: the token:\nrotate it",
+    "see: the token:\nrotated",
 ]
 
 
@@ -441,6 +450,10 @@ def test_a_sensitive_name_with_a_value_on_the_next_line_is_a_hit(text):
         "secret" + "KeyRef:\n  name: my-secret\n  key: tls.crt\n",
         "- secret" + "KeyRef:\n    name: a\n    key: b\n",
         "token:\n  - name: x",  # a list item that is a key line
+        "rotate the to" + "ken:\n- do the first step\n- do the second",  # prose: a list of steps
+        "rotate the cred" + "ential:\n  do the first step",
+        "token:\n  two words",
+        "token:\n  'two words'",
         "token:\n\"plain.name\": 1",
         "tokens are rotated:\n  other: 1",
         "the token is rotated daily\nabc",  # not a name and separator
@@ -457,3 +470,15 @@ def test_assignment_or_shape_rule_skips_the_string_rules():
     assert kb_secrets.assignment_or_shape_rule("token: x1") == kb_secrets.RULE_ASSIGNMENT
     assert kb_secrets.assignment_or_shape_rule(AKIA) == kb_secrets.RULE_VALUE_SHAPE
     assert kb_secrets.assignment_or_shape_rule(PEM) == kb_secrets.RULE_VALUE_SHAPE
+
+
+def test_the_request_predicate_is_used_for_the_raw_text_rules_and_the_overlay_one_by_default():
+    assert secret_rule("secret" + "Name: my-user") == kb_secrets.RULE_ASSIGNMENT  # overlay: contains "secret"
+    assert kb_secrets.assignment_or_shape_rule("secret" + "Name: my-user") is None
+    assert secret_rule("bypass: true") == kb_secrets.RULE_ASSIGNMENT
+    assert kb_secrets.assignment_or_shape_rule("bypass: true") is None
+    assert kb_secrets.assignment_or_shape_rule("key" + "Password: x1") == kb_secrets.RULE_ASSIGNMENT
+    assert kb_secrets.assignment_or_shape_rule("tokenEndpointUri: x1") == kb_secrets.RULE_ASSIGNMENT
+    assert kb_secrets.assignment_or_shape_rule("token:\nx1") == kb_secrets.RULE_ASSIGNMENT
+    assert kb_secrets.assignment_or_shape_rule("ssl.key." + "password x1") == kb_secrets.RULE_ASSIGNMENT
+    assert kb_secrets.assignment_or_shape_rule("DB_" + "PASS=x1") is None

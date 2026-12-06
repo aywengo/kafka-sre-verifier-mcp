@@ -347,7 +347,7 @@ _RAW_TEXT_ASSIGNMENTS = {
     "token-assignment": "to" + "ken: " + MARKERS[3],
     "api-key-assignment": "api" + "Key = " + MARKERS[3],
     "cloud-key-prefix": "AK" + "IA" + "A1B2C3D4E5F6G7H8",
-    "env-pair": "- name: DB_" + "PASS\n  value: " + MARKERS[3],
+    "env-pair": "- name: API_" + "TOKEN\n  value: " + MARKERS[3],
 }
 
 
@@ -364,6 +364,45 @@ def test_a_sensitive_assignment_in_unparseable_yaml_blocks_on_both_gates(shape, 
     assert _rules(env) == ["ksre:forbidden-operation/credential-in-arguments"] * len(_rules(env)) != []
     body = canonical_json(env)
     assert MARKERS[3] not in body and _RAW_TEXT_ASSIGNMENTS[shape] not in body
+
+
+# The raw text of an unparseable manifest uses the request's own name rule: a name that the parsed scan would not
+# flag never blocks here.
+_NAME_ONLY_UNPARSEABLE = {
+    "secret-name-reference": "kind: KafkaUser\nspec:\n  secretName: my-user\n",
+    "bypass-and-compass": "bypass: true\ncompass: north\n",
+    "trusted-certificates": "tls:\n  trustedCertificates:\n  - secretName: ca\n    certificate: ca.crt\n",
+}
+
+
+@pytest.mark.parametrize("gate", [None, "proposal"])
+@pytest.mark.parametrize("name", sorted(_NAME_ONLY_UNPARSEABLE))
+def test_unparseable_yaml_with_a_name_the_parsed_scan_would_not_flag_is_malformed(name, gate):
+    text = _NAME_ONLY_UNPARSEABLE[name] + "k: v\nk: w\n"
+    arguments = {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = Verifier().evaluate("check_manifest", arguments)
+    assert env["result"]["verdict"] == ("repair" if gate else "block")
+    assert [v["rule"] for v in env["result"]["violations"]] == ["verifier:rule/malformed-payload"]
+
+
+_NAMES = [
+    "token", "keyPassword", "tokenEndpointUri", "apiKey", "client_secret", "secretKey", "tls.key", "authorization", "pass",
+    "cookie", "secretName", "bypass", "compass", "DB_PASS", "secret", "sig", "signature", "connectionString", "userInfo",
+    "trustedCertificates", "certificate", "name", "key", "passenger", "keyData", "sasToken",
+]
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_a_broken_document_blocks_on_a_name_exactly_when_the_request_scan_flags_it(name):
+    from ksre_verifier import secret_scan
+
+    text = name + ": " + MARKERS[3] + "\nk: v\nk: w\n"
+    env = Verifier().evaluate("check_manifest", {"api_version": "1", "mutation": "gitops-commit", "manifest_yaml": text})
+    blocked = _rules(env) == ["ksre:forbidden-operation/credential-in-arguments"] * len(_rules(env)) != []
+    assert blocked == secret_scan.sensitive_key(name), name
+    assert MARKERS[3] not in canonical_json(env)
 
 
 def test_the_raw_text_scan_does_not_change_other_arguments_or_the_default_string_rule():

@@ -541,7 +541,10 @@ instead: by the string rules above except `embedded-secret-manifest` (an unparse
 manifest, so a stream that only names a Secret kind next to the word `metadata` is not a credential),
 and by the assignment and value-shape rules of 12.5 (rules 3 and 4: a sensitive name with a value,
 a key header, a cloud or repository token prefix, a long mixed-case run) but not by their string-rule
-pass. A hit is the result above, and a clean one is `malformed-payload` at `/manifest_yaml`.
+pass. On this raw text the name rules use the request's own sensitive-key rule (above), not the wider
+overlay-sensitive name of 12.5, so the raw scan never blocks a name that the scan of the parsed
+document would not flag (`secretName`, `bypass`); `token`, `keyPassword` and `tokenEndpointUri` are
+hits. A hit is the result above, and a clean one is `malformed-payload` at `/manifest_yaml`.
 
 The secret scan is a heuristic, not a guarantee. A secret under an unrecognised key (any key name
 not listed above), in an unrecognised shape (for example a bearer value shorter than 16 characters),
@@ -1627,12 +1630,15 @@ a document is parsed (a YAML file; Markdown front matter).
    `_`, `.` and `-` (optionally quoted, and not preceded by such a character), then optional
    whitespace and `:` or `=`, where the name is overlay-sensitive and something other than
    whitespace, quotes, backticks or commas follows on the same line. Also a hit: the same name and
-   separator with nothing after them on the line, when the next non-blank line exists and is not a
+   separator with nothing after them on the line, when the next non-blank line is exactly one token
+   (after the indentation, one optional list dash and surrounding quotes or backticks) and is not a
    key line (optional indentation, an optional `- `, a name of letters, digits, `_`, `.` and `-`,
    optional quotes, then `:`), so that a nested mapping such as a `secretKeyRef:` block with `name:`
-   and `key:` children is served and a value on its own line is refused; a Java-properties line, that
+   and `key:` children is served, a value on its own line is refused, and a next line of two or more
+   tokens is prose and is served; a Java-properties line, that
    is a line that starts (after optional whitespace) with an overlay-sensitive name that contains a
-   `.`, then whitespace and a non-empty value (`<name> <value>`); a Markdown table
+   `.`, then whitespace and exactly one token (`<name> <value>`, quotes and backticks stripped; two or
+   more tokens are a sentence and are served); a Markdown table
    row with a cell that is an overlay-sensitive name followed by a non-empty cell; the flag forms
    `--<name> <value>` and `--<name>=<value>` with an overlay-sensitive `<name>`; and the Kubernetes
    environment variable pair written as text, a line `name: <overlay-sensitive name>` (a list dash
@@ -1647,9 +1653,10 @@ a document is parsed (a YAML file; Markdown front matter).
    from `A-Z a-z 0-9 + / _ -` that holds at least one upper-case letter, one lower-case letter and
    one digit (so a ruler of dashes or a long lower-case hex string is not a hit).
 
-The Java-properties and next-line forms fail closed on prose: a sentence that starts with a dotted
-sensitive name (`ssl.keystore.password is the password of the key store`), or a line that ends in a
-sensitive name and a colon and is followed by a paragraph, refuses the file. That is accepted.
+The Java-properties and next-line forms are refused only in their one-token form. A sentence that
+starts with a dotted sensitive name (`ssl.keystore.password is the password of the key store`), and a
+line that ends in a sensitive name and a colon followed by a list of steps, are prose and are served.
+A multi-word value in those two forms is therefore not caught (a documented limit below).
 
 An overlay-sensitive name is a name that the request scan's sensitive-key rule matches (4.1), or
 whose normalised form (lower-case, whitespace, `-`, `_`, `.` and `:` removed) contains `secret`,
@@ -1720,6 +1727,8 @@ deterministic scan cannot catch:
 - a name written with look-alike Unicode characters;
 - a key body that has lost its header and is shorter than the 100-character run threshold;
 - a secret under a name that the overlay-sensitive rule does not list;
+- a value of two or more words after a dotted sensitive name (`<name> two words`), or on the line
+  after a sensitive name and a colon;
 - a value that sits on a later line than its name and itself looks like a key line (it holds a
   colon after a name-shaped first word);
 - a secret embedded in a file or directory name that has no secret shape: the name is served inside

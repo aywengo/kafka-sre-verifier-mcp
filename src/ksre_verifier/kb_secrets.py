@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 
 from . import secret_scan
 
@@ -76,6 +77,10 @@ def overlay_sensitive_name(name: str) -> bool:
     return norm in _EXTRA_EQUALS or norm.endswith("pass") or any(part in norm for part in _EXTRA_CONTAINS)
 
 
+#: A predicate on a name: the overlay one (default) or the request scan's own ``secret_scan.sensitive_key``.
+NamePredicate = Callable[[str], bool]
+
+
 def has_control_character(text: str) -> bool:
     """True when ``text`` holds a control character other than line feed and tab, or a format character.
 
@@ -95,54 +100,66 @@ def normalise_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _assignment(line: str) -> bool:
+def _assignment(line: str, sensitive: NamePredicate = overlay_sensitive_name) -> bool:
     for match in _ASSIGN.finditer(line):
-        if overlay_sensitive_name(match.group(1)) and _VALUE_CHAR.search(line, match.end()) is not None:
+        if sensitive(match.group(1)) and _VALUE_CHAR.search(line, match.end()) is not None:
             return True
     return False
 
 
-def _empty_assignment(line: str) -> bool:
+def _single_token(line: str) -> bool:
+    """Whether ``line`` is exactly one whitespace-delimited token, after the indentation, one list dash and quotes."""
+    text = line.strip()
+    if text.startswith("-"):
+        text = text[1:]
+    return len(text.strip(" \t'\"`").split()) == 1
+
+
+def _empty_assignment(line: str, sensitive: NamePredicate = overlay_sensitive_name) -> bool:
     """A sensitive name and a separator with nothing but whitespace, quotes, backticks and commas after it."""
     for match in _ASSIGN.finditer(line):
-        if overlay_sensitive_name(match.group(1)) and _VALUE_CHAR.search(line, match.end()) is None:
+        if sensitive(match.group(1)) and _VALUE_CHAR.search(line, match.end()) is None:
             return True
     return False
 
 
-def _property(line: str) -> bool:
-    """A Java-properties line with a space separator: a dotted sensitive name, whitespace, a value."""
+def _property(line: str, sensitive: NamePredicate = overlay_sensitive_name) -> bool:
+    """A Java-properties line with a space separator: a dotted sensitive name, then exactly one token.
+
+    The rest of the line (quotes and backticks stripped) must be one whitespace-delimited token: ``name value``.
+    Two or more tokens are a sentence, not a property.
+    """
     match = _PROPERTY.match(line)
-    if match is None or "." not in match.group(1) or not overlay_sensitive_name(match.group(1)):
+    if match is None or "." not in match.group(1) or not sensitive(match.group(1)):
         return False
-    return _VALUE_CHAR.search(line, match.end()) is not None
+    return len(line[match.end():].strip(" \t'\"`").split()) == 1
 
 
-def _table_row(line: str) -> bool:
+def _table_row(line: str, sensitive: NamePredicate = overlay_sensitive_name) -> bool:
     if "|" not in line:
         return False
     cells = [cell.strip() for cell in line.split("|")]
     for index in range(len(cells) - 1):
         name = cells[index].strip(_CELL_STRIP)
-        if _NAME_CELL.fullmatch(name) and overlay_sensitive_name(name):
+        if _NAME_CELL.fullmatch(name) and sensitive(name):
             if _VALUE_CHAR.search(cells[index + 1]) is not None:
                 return True
     return False
 
 
-def _flag(line: str) -> bool:
+def _flag(line: str, sensitive: NamePredicate = overlay_sensitive_name) -> bool:
     for match in _FLAG.finditer(line):
-        if overlay_sensitive_name(match.group(1)) and _TOKEN_VALUE.match(line, match.end()) is not None:
+        if sensitive(match.group(1)) and _TOKEN_VALUE.match(line, match.end()) is not None:
             return True
     return False
 
 
-def _env_name(line: str) -> bool:
+def _env_name(line: str, sensitive: NamePredicate = overlay_sensitive_name) -> bool:
     """Whether ``line`` is ``name: <overlay-sensitive name>`` (with an optional list dash and quotes)."""
     if "name" not in line:
         return False
     match = _ENV_NAME.match(line)
-    return match is not None and overlay_sensitive_name(match.group(1))
+    return match is not None and sensitive(match.group(1))
 
 
 def _value_shape(text: str) -> bool:
@@ -155,7 +172,7 @@ def _value_shape(text: str) -> bool:
     return False
 
 
-def _line_rule(text: str, *, string_rules: bool) -> str | None:
+def _line_rule(text: str, *, string_rules: bool, sensitive: NamePredicate = overlay_sensitive_name) -> str | None:
     """The per-line rules of 3.2: the string rules (when asked), the assignment forms and the multi-line pairs."""
     pending_name = False  # the previous non-blank line was ``name: <sensitive name>``
     pending_value = False  # the previous non-blank line was ``value: <something>``
@@ -164,20 +181,20 @@ def _line_rule(text: str, *, string_rules: bool) -> str | None:
         if line.strip():
             if pending_name and _ENV_VALUE.match(line):
                 return RULE_ENV_PAIR
-            if pending_value and _ENV_NAME_SAME_ITEM.match(line) and _env_name(line):
+            if pending_value and _ENV_NAME_SAME_ITEM.match(line) and _env_name(line, sensitive):
                 return RULE_ENV_PAIR
-            if pending_empty and _KEY_LINE.match(line) is None:
+            if pending_empty and _KEY_LINE.match(line) is None and _single_token(line):
                 return RULE_ASSIGNMENT
-            pending_name = _env_name(line)
+            pending_name = _env_name(line, sensitive)
             pending_value = _ENV_VALUE_ANY.match(line) is not None
-            pending_empty = _empty_assignment(line)
+            pending_empty = _empty_assignment(line, sensitive)
         if string_rules and secret_scan.string_rule(line):
             return RULE_STRING
-        if _assignment(line) or _property(line):
+        if _assignment(line, sensitive) or _property(line, sensitive):
             return RULE_ASSIGNMENT
-        if _table_row(line):
+        if _table_row(line, sensitive):
             return RULE_TABLE_ROW
-        if _flag(line):
+        if _flag(line, sensitive):
             return RULE_FLAG
     return None
 
@@ -197,12 +214,14 @@ def assignment_or_shape_rule(text: str) -> str | None:
 
     The request secret scan applies this to the raw text of a ``manifest_yaml`` that is not valid strict
     YAML, where the embedded-manifest string rule must stay off (it would fire on a multi-document stream or
-    a duplicate-key document that only names a Secret kind next to the word ``metadata``).
+    a duplicate-key document that only names a Secret kind next to the word ``metadata``). The name rules use
+    the request's own predicate, ``secret_scan.sensitive_key``, so the raw scan never blocks a name that the
+    scan of the parsed document would not flag.
     """
     text = normalise_newlines(text)
     if _value_shape(text):
         return RULE_VALUE_SHAPE
-    return _line_rule(text, string_rules=False)
+    return _line_rule(text, string_rules=False, sensitive=secret_scan.sensitive_key)
 
 
 def is_secret_shaped(text: str) -> bool:
