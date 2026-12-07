@@ -45,7 +45,11 @@ KNOWN_CODES = frozenset(ksre_verdicts.known_violation_codes())
 #: Rule ids the service itself emits (verifier rule names, the secret-scan and forbidden-operation ids): the only rules of an ``evaluate_risk`` record.
 OWN_RULES = frozenset({
     *(results.RULE_PREFIX + name for name in results.RULE_NAMES),
-    secret_scan.RULE_ID, forbidden.SECRET_READ, forbidden.CODE_EXECUTION, forbidden.SHELL_FRAGMENT,
+    secret_scan.RULE_ID,
+    forbidden.SECRET_READ,
+    forbidden.CODE_EXECUTION,
+    forbidden.SHELL_FRAGMENT,
+    forbidden.PRIVILEGE_ESCALATION,
 })
 
 #: The names ``withheld`` can hold (``record`` only in the minimal record), in record order.

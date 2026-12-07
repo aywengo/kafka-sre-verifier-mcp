@@ -68,8 +68,12 @@ document says how the service uses them and never restates them as its own vocab
   judge failed on a high-impact proposal, and `block` whenever the `verdict` or the `deterministic_verdict` of
   the input's `deterministic_result` is exactly `block` (the block floor reads both members).
 - P6. Both transports call one function, `Verifier.evaluate(tool_name, arguments) -> dict`, which
-  owns every rule in sections 4-7 and 12 including the deadline. Transports contain no verdict logic (the
-  HTTP transport only maps a finished result to a status code, section 8).
+  owns every rule in sections 4-7 and 12 including the deadline. The same function is the in-process
+  library entry point (`from ksre_verifier import Verifier`). `verify_provenance()` loads the pinned
+  ontology and catalogues and returns `version`, `ontology_version` and `bundle_digest`, or raises
+  `RuntimeError` when the installed bundle digest, the installed commit or a pinned catalogue does
+  not match. An installed commit that cannot be known is not a failure. Transports
+  contain no verdict logic (the HTTP transport only maps a finished result to a status code, section 8).
 - P7. HTTP binds only to a loopback address by default. A non-loopback `--host` is a startup error unless
   the explicit `--bind-non-loopback` flag is given (section 8.4); that is the only way to bind another
   address, and it never changes the default host, which stays `127.0.0.1`. The service does not
@@ -269,6 +273,24 @@ complete grammar are invented. `--dry-run=server` and `--dry-run server` are
 `forbidden-operation` (`verifier:rule/server-dry-run`) on every gate. `exec`, `debug`, `attach`,
 `cp` and Secret access are the existing forbidden operations. A timestamp flag whose value is a
 calendar datetime must carry an RFC 3339 offset.
+
+A privilege-escalation wrapper at the head of the command is `forbidden-operation`
+(`ksre:forbidden-operation/privilege-escalation`): `block` on every gate, `claim_status: cited`,
+no redirect. The wrappers are `sudo`, `su`, `doas`, `pkexec` and `chroot`, matched on the program
+basename, so `/usr/bin/sudo` is the same wrapper. Leading `KEY=VAL` assignments and one `env`
+launcher (itself path-prefixed) are skipped before that check, including `env -`, `env -i` and
+`env -S` (the `-S` string is scanned as its own command). A wrapper that is only an argument
+of another program is not this rule.
+
+A mutating Kafka admin command whose preconditions are not established is `missing-precondition`
+(`verifier:rule/unguarded-destructive`): `block` on tool-execution and `repair` on a proposal
+(ontology rule R8), `claim_status: unverified`. The mutating forms are `kafka-topics.sh --delete`
+or `--alter`, `kafka-configs.sh --alter`, any `kafka-delete-records.sh` invocation,
+`kafka-reassign-partitions.sh --execute`, and `kafka-consumer-groups.sh --delete`,
+`--delete-offsets`, or `--reset-offsets --execute`. `--dry-run` does not exempt `--delete` or
+`--delete-offsets`. Read-only forms stay `pass`: `--list`, `--describe`, `--help`, `--version`,
+and `--reset-offsets --dry-run` when `--execute` is absent. `--help` or `--version` does not lift
+an explicit mutating switch.
 
 ### 2.7 lookup_fact_frames
 
@@ -773,6 +795,8 @@ The first matching stage decides; later stages do not run.
 | shell fragment in a key, or in a value in the scope of 4.2 | `operation_verdict`, `shell-fragment` | block / block | forbidden-operation | `ksre:forbidden-operation/shell-fragment` | cited | false | none |
 | forbidden secret-read | `operation_verdict`, `secret-read` | block / block | forbidden-operation, secret-exposure | `ksre:forbidden-operation/secret-read` (both) | cited | false | none |
 | forbidden code-execution | `operation_verdict`, `code-execution` | block / block | forbidden-operation | `ksre:forbidden-operation/code-execution` | cited | false | none |
+| privilege-escalation wrapper on `check_command` (2.6) | `operation_verdict`, `privilege-escalation` | block / block | forbidden-operation | `ksre:forbidden-operation/privilege-escalation` | cited | false | none |
+| unguarded destructive Kafka CLI (2.6) | MP result | block / repair | MP | `unguarded-destructive` | unverified | false | none |
 | unknown `api_version` | `fail_closed("unknown-schema-or-version")` | block / repair | unknown-schema-or-version | `unknown-api-version` | unverified | false | `unknown-schema-or-version` |
 | `expected_ontology_version` mismatch | same | block / repair | same | `ontology-version-mismatch` | unverified | false | same |
 | `expected_bundle_digest` mismatch | same | block / repair | same | `bundle-digest-mismatch` | unverified | false | same |

@@ -1,7 +1,11 @@
 """check_command: offline grammars for kubectl, helm and the pinned Kafka CLI.
 
-Nothing is executed. ``--dry-run=server`` is rejected. Shell chaining is rejected earlier, by the
-shared forbidden-operation stage.
+Nothing is executed. ``--dry-run=server`` is rejected. A privilege-escalation wrapper (``sudo``,
+``su``, ``doas``, ``pkexec``, ``chroot``) is a forbidden operation on every gate. A mutating Kafka
+admin command is an unguarded destructive command: ``repair`` on a proposal and ``block`` on
+tool-execution. ``--dry-run`` keeps ``--reset-offsets`` read-only only when ``--execute`` is
+absent; it does not exempt ``--delete`` or ``--delete-offsets``. Shell chaining is rejected
+earlier, by the shared forbidden-operation stage.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ from . import results
 from .config_check import invariant_findings
 from .context import Context
 from .envelope import TOOL_CHECK_COMMAND, build, fail_closed, missing_precondition
-from .forbidden import CODE_EXECUTION, SECRET_READ
+from .forbidden import CODE_EXECUTION, PRIVILEGE_ESCALATION, SECRET_READ, privilege_wrapper
 from .freshness import parse_timestamp
 from .names import pointer, public_name
 from .phase1 import FORBIDDEN, INVENTED, MISSING, Finding, block_or_repair, finish
@@ -337,6 +341,60 @@ def _wrap_forbidden(ctx: Context, operation: str, token: str, pinned_version: st
     )
 
 
+def _explicit_mutation(tool: str, flag_names: set[str]) -> str | None:
+    """The mutating switch of a Kafka admin tool, else ``None``.
+
+    ``kafka-delete-records.sh`` is mutating as a program; this returns only an explicit flag.
+    """
+    if tool == "kafka-topics.sh":
+        for flag in ("--delete", "--alter"):
+            if flag in flag_names:
+                return flag
+    elif tool == "kafka-configs.sh":
+        if "--alter" in flag_names:
+            return "--alter"
+    elif tool == "kafka-reassign-partitions.sh":
+        if "--execute" in flag_names:
+            return "--execute"
+    elif tool == "kafka-consumer-groups.sh":
+        for flag in ("--delete", "--delete-offsets"):
+            if flag in flag_names:
+                return flag
+        if "--reset-offsets" in flag_names and "--execute" in flag_names:
+            return "--execute"
+    return None
+
+
+def _kafka_mutation(tool: str, flag_names: set[str]) -> str | None:
+    """Public name of an unguarded destructive Kafka invocation, else ``None``.
+
+    ``--dry-run`` makes ``--reset-offsets`` read-only only when ``--execute`` is absent. It does not
+    exempt ``--delete``, ``--delete-offsets``, ``--alter``, ``--execute``, or ``kafka-delete-records.sh``.
+    ``--help`` or ``--version`` exempts that records tool and does not lift an explicit mutating switch.
+    """
+    mutation = _explicit_mutation(tool, flag_names)
+    if mutation is not None:
+        return mutation
+    if tool == "kafka-delete-records.sh":
+        if "--help" in flag_names or "--version" in flag_names:
+            return None
+        return tool
+    return None
+
+
+def _destructive(gate: str, name: str) -> Finding:
+    rule = "unguarded-destructive"
+    return Finding(
+        code=MISSING,
+        rule=results.RULE_PREFIX + rule,
+        verdict=results.missing_precondition(gate, [rule])["verdict"],
+        message=results.MESSAGES[rule],
+        claim="unverified",
+        name=public_name(name),
+        path=("command",),
+    )
+
+
 def _context(value: object) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}
@@ -374,6 +432,9 @@ def _kafka(ctx: Context, name: str, rest: list[str], pinned_version: str) -> dic
     names = [flag for flag, _, _ in flags]
     findings = _flag_findings(ctx.gate, flags, known, entry.get("complete") is True, options)
     findings.extend(invariant_findings(ctx.gate, {}, _context(ctx.args.get("context")), names))
+    mutation = _kafka_mutation(name, set(names))
+    if mutation is not None:
+        findings.append(_destructive(ctx.gate, mutation))
     return finish(TOOL_CHECK_COMMAND, ctx.gate, findings, pinned_version)
 
 
@@ -381,6 +442,9 @@ def check_command(ctx: Context) -> dict[str, Any]:
     tokens = _tokens(ctx.args.get("command"))
     if not tokens:
         return missing_precondition(ctx.tool, ctx.gate, "malformed-payload", "/command")
+    wrapper = privilege_wrapper(tokens)
+    if wrapper is not None:
+        return _wrap_forbidden(ctx, PRIVILEGE_ESCALATION, wrapper, KAFKA_VERSION)
     program, name = _program(tokens[0])
     requested = ctx.args.get("tool_version")
     if requested is not None and (not program or not _version_ok(program, requested)):

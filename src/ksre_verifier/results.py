@@ -70,6 +70,7 @@ MESSAGES: dict[str, str] = {
     "live-mutation-not-canonical": "A live mutation is not the canonical change path for this resource.",
     "config-indeterminate": "The pinned configuration rule cannot be evaluated from the supplied inputs.",
     "missing-subcommand": "The command does not name a subcommand.",
+    "unguarded-destructive": "A mutating Kafka command is not a read-only invocation, so its preconditions are not established.",
     "missing-flag-value": "A flag that takes a value was given none.",
     "kb-not-loaded": "No knowledge base is loaded in this service.",
     "unsupported-kb-version": "The version is not one the loaded knowledge base serves for this component.",

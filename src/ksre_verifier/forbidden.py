@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from typing import Any
 
 from .secret_scan import is_secret_kind
@@ -10,6 +11,26 @@ from .secret_scan import is_secret_kind
 SECRET_READ = "ksre:forbidden-operation/secret-read"
 CODE_EXECUTION = "ksre:forbidden-operation/code-execution"
 SHELL_FRAGMENT = "ksre:forbidden-operation/shell-fragment"
+PRIVILEGE_ESCALATION = "ksre:forbidden-operation/privilege-escalation"
+
+#: Wrappers that run the rest of the line as another user or in another root. Matched on the command
+#: basename, so ``/usr/bin/sudo`` is the same wrapper as ``sudo``.
+_PRIVILEGE_WRAPPERS = frozenset({"sudo", "su", "doas", "pkexec", "chroot"})
+_ENV_COMMAND = "env"
+#: ``env`` options that take a separate argument. A following wrapper is still the command.
+_ENV_VALUE_FLAGS = frozenset({
+    "-u", "--unset",
+    "-C", "--chdir",
+    "--argv0",
+    "--block-signal",
+    "--ignore-signal",
+    "--default-signal",
+})
+#: ``env -`` and ``env -i`` discard the environment and then run the next command.
+_ENV_IGNORE = frozenset({"-i", "--ignore-environment"})
+#: ``env -S`` takes a command string. A wrapper inside that string is still the command.
+_ENV_SPLIT = frozenset({"-S", "--split-string"})
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 #: The shell-fragment patterns. Every alternative is a character or pair that chains, substitutes or
 #: redirects in a shell command line, or ends the line. ``_SHELL_FRAGMENT`` applies to string values
@@ -30,6 +51,82 @@ _KEY_FRAGMENT = re.compile(r"\$[({]|" + _COMMON)
 
 _SECRET_READ_VERBS = frozenset({"get", "list", "watch", "edit"})
 _CODE_EXEC_VERBS = frozenset({"exec", "attach", "debug", "cp"})
+
+
+def command_basename(token: str) -> str:
+    """The program name of a command token, without a directory or a trailing ``.exe``."""
+    base = token.replace("\\", "/").rsplit("/", 1)[-1]
+    if len(base) > 4 and base[-4:].casefold() == ".exe":
+        base = base[:-4]
+    return base.casefold()
+
+
+def _wrapper_in_command_text(text: str) -> str | None:
+    """A privilege wrapper heading a command string, else ``None``. An unparsable string is not one."""
+    try:
+        parts = shlex.split(text, posix=True)
+    except ValueError:
+        return None
+    if not parts:
+        return None
+    return privilege_wrapper(parts)
+
+
+def _consume_env_option(tokens: list[str], index: int) -> tuple[int, str | None]:
+    """Skip one ``env`` option at ``index``. The second item is a wrapper found inside it."""
+    token = tokens[index]
+    if token == "-":
+        return index + 1, None
+    name, separator, attached = token.partition("=")
+    if name in _ENV_IGNORE:
+        return index + 1, None
+    if token.startswith("-S") and token not in ("-S",) and not token.startswith("-S="):
+        return index + 1, _wrapper_in_command_text(token[2:])
+    if name in _ENV_SPLIT:
+        if separator:
+            return index + 1, _wrapper_in_command_text(attached)
+        if index + 1 < len(tokens):
+            return index + 2, _wrapper_in_command_text(tokens[index + 1])
+        return index + 1, None
+    if name in _ENV_VALUE_FLAGS and not separator and index + 1 < len(tokens):
+        following = command_basename(tokens[index + 1])
+        if following in _PRIVILEGE_WRAPPERS:
+            return index + 1, following
+        if not _ASSIGNMENT.match(tokens[index + 1]) and not tokens[index + 1].startswith("-"):
+            return index + 2, None
+    return index + 1, None
+
+
+def privilege_wrapper(tokens: list[str]) -> str | None:
+    """The privilege-escalation wrapper that heads ``tokens``, else ``None``.
+
+    The wrapper may be the first token (``sudo``, ``su``, ``doas``, ``pkexec``, ``chroot``), the same
+    name after a path prefix (``/usr/bin/sudo``), or the command after leading ``KEY=VAL`` assignments
+    and one ``env`` launcher. ``env -``, ``env -i`` and ``env --ignore-environment`` are ignored, and
+    ``env -S`` is scanned as its own command string. A wrapper later in the line, as an argument of
+    another program, is not a match.
+    """
+    index = 0
+    seen_env = False
+    while index < len(tokens):
+        token = tokens[index]
+        if _ASSIGNMENT.match(token):
+            index += 1
+            continue
+        base = command_basename(token)
+        if base in _PRIVILEGE_WRAPPERS:
+            return base
+        if base == _ENV_COMMAND and not seen_env:
+            seen_env = True
+            index += 1
+            continue
+        if seen_env and (token == "-" or (len(token) > 1 and token.startswith("-"))):
+            index, wrapper = _consume_env_option(tokens, index)
+            if wrapper is not None:
+                return wrapper
+            continue
+        return None
+    return None
 
 
 def check(arguments: dict[str, Any]) -> str | None:
