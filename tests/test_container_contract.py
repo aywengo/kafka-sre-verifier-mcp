@@ -19,6 +19,8 @@ INTEGRATION_DOC = ROOT / "docs" / "cloud-integration.md"
 PROOF_SCRIPT = ROOT / "scripts" / "container_proof.sh"
 SMOKE_SCRIPT = ROOT / "scripts" / "container_smoke.py"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
+RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release-image.yml"
+RELEASE_TAGS_SCRIPT = ROOT / "scripts" / "release_image_tags.sh"
 README = ROOT / "README.md"
 
 PORT = 8765
@@ -280,7 +282,7 @@ def test_manifest_names_are_the_placeholders() -> None:
 
 # ------------------------------------------------------------------ hygiene
 
-HYGIENE_FILES = [DEPLOYMENT_DOC, INTEGRATION_DOC, DOCKERFILE, DOCKERIGNORE, PROOF_SCRIPT, SMOKE_SCRIPT]
+HYGIENE_FILES = [DEPLOYMENT_DOC, INTEGRATION_DOC, DOCKERFILE, DOCKERIGNORE, PROOF_SCRIPT, SMOKE_SCRIPT, RELEASE_WORKFLOW, RELEASE_TAGS_SCRIPT]
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 CIDR = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){0,3}/\d{1,2}\b")
 TLDS = "com|org|net|io|dev|local|internal|cluster|svc|example|test|invalid|localdomain|co|ai|cloud|app"

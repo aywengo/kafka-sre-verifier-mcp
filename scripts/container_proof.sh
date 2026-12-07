@@ -4,6 +4,8 @@
 #   bash scripts/container_proof.sh [image-tag]
 #
 # CONTAINER_RUNTIME selects the runtime (default: docker; CONTAINER_RUNTIME=podman is accepted and has not been exercised).
+# REVISION, when set and non-empty, is passed to the build as --build-arg REVISION=... and the built image's
+# org.opencontainers.image.revision label is checked against it. When it is unset or empty the build is unchanged.
 # The container runs with a read-only root, no capabilities, no new privileges, no network and no tmpfs.
 set -euo pipefail
 
@@ -28,7 +30,14 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== 1. build $TAG"
-"$RT" build --tag "$TAG" .
+if [ -n "${REVISION:-}" ]; then
+  "$RT" build --build-arg "REVISION=$REVISION" --tag "$TAG" .
+  label="$("$RT" image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$TAG")"
+  [ "$label" = "$REVISION" ] || fail "the revision label is '$label', expected '$REVISION'"
+  echo "revision label: $label"
+else
+  "$RT" build --tag "$TAG" .
+fi
 
 echo "== 2. start (read-only root, all capabilities dropped, no new privileges, no network)"
 cid="$("$RT" run --detach --read-only --cap-drop ALL --security-opt no-new-privileges --network none "$TAG")"
