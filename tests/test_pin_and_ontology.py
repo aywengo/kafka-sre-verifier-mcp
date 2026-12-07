@@ -22,22 +22,26 @@ PUBLISHED_DIGEST = "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d
 
 
 def unreleased(**kw):
+    """An explicit unreleased-commit pin (never derived from the packaged pin, which is a release)."""
     pin = load_pin()
+    pin.update(pin_status="unreleased-commit", release_tag=None)
     pin.update(kw)
     return pin
 
 
 def release(**kw):
-    fields = {"version": "0.3.1", "pin_status": "release", "release_tag": "v0.3.1", "bundle_digest": DIGEST}
-    fields.update(kw)
-    return unreleased(**fields)
+    """An explicit release pin at 0.3.1 (never derived from the packaged pin's status or tag)."""
+    pin = load_pin()
+    pin.update(version="0.3.1", pin_status="release", release_tag="v0.3.1", bundle_digest=DIGEST)
+    pin.update(kw)
+    return pin
 
 
-def test_packaged_pin_is_the_merged_unreleased_0_3_0_commit():
+def test_packaged_pin_is_the_published_0_3_0_release():
     pin = load_pin()
     assert pin == {
         "package": "ksre", "repository": "https://github.com/aywengo/kafka-sre-ontology", "version": "0.3.0",
-        "git_commit": COMMIT, "release_tag": None, "bundle_digest": PUBLISHED_DIGEST, "pin_status": "unreleased-commit",
+        "git_commit": COMMIT, "release_tag": "v0.3.0", "bundle_digest": PUBLISHED_DIGEST, "pin_status": "release",
     }
     assert MINIMUM_ONTOLOGY_RELEASE == "0.3.0"
     validate_pin(pin)
@@ -57,6 +61,7 @@ def test_semantic_comparison_uses_integer_triples():
 @pytest.mark.parametrize("pin", [
     unreleased(),
     unreleased(version="0.10.0"),
+    load_pin(),                                     # the packaged release pin itself
     release(),
     release(version="0.10.0"),
     release(version="1.0.0", release_tag="v1.0.0"),
@@ -180,7 +185,7 @@ def test_self_check_rejects_an_invalid_pin():
 
 def test_self_check_detects_a_different_pinned_digest():
     with pytest.raises(StartupError) as info:
-        self_check(pin=unreleased(bundle_digest=DIGEST))
+        self_check(pin={**load_pin(), "bundle_digest": DIGEST})
     assert str(info.value) == "installed ontology bundle digest differs from the pin"
 
 

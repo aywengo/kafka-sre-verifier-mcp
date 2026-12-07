@@ -1,0 +1,95 @@
+# Publish the container image when a GitHub release of this repository is published.
+#
+# The release event builds the image at the tagged commit, runs the container proof on it and publishes that same
+# image (by image ID, without a second build) to ghcr.io/aywengo/kafka-sre-verifier-mcp. The tags are the release tag,
+# the release tag without a leading "v", and sha-<first seven characters of the commit>. The tag latest is never pushed.
+# A manual run (workflow_dispatch) is a dry run: it builds and proves the image and publishes nothing.
+# No pull request runs this workflow.
+# A release marked as a pre-release also publishes, under its own version tag. The release tag must be a version
+# (v1.2.3 or 1.2.3, optional pre-release suffix), otherwise the job fails before anything is published.
+name: release-image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || '' }}
+
+      - name: Resolve the commit
+        id: commit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          proved="$(git rev-parse HEAD)"
+          if [ "$EVENT_NAME" = "release" ] && [ "$proved" != "$EVENT_SHA" ]; then
+            echo "::notice::The event SHA differs from the tagged commit. The tagged commit $proved is used as REVISION."
+          fi
+          echo "revision=$proved" >> "$GITHUB_OUTPUT"
+
+      - name: Build the image and run the container proof
+        env:
+          REVISION: ${{ steps.commit.outputs.revision }}
+          LOCAL_TAG: ksre-verifier:proof
+        run: bash scripts/container_proof.sh "$LOCAL_TAG"
+
+      - name: Check the proved image
+        id: proved
+        env:
+          REVISION: ${{ steps.commit.outputs.revision }}
+          LOCAL_TAG: ksre-verifier:proof
+        run: |
+          image_id="$(docker image inspect --format '{{.Id}}' "$LOCAL_TAG")"
+          [ -n "$image_id" ] || { echo "no image ID for $LOCAL_TAG" >&2; exit 1; }
+          label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_id")"
+          head_commit="$(git rev-parse HEAD)"
+          [ "$label" = "$REVISION" ] || { echo "the revision label '$label' differs from the resolved commit" >&2; exit 1; }
+          [ "$label" = "$head_commit" ] || { echo "the revision label '$label' differs from the checked-out commit" >&2; exit 1; }
+          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
+          echo "proved image: $image_id at $label"
+
+      - name: Derive the image tags
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REVISION: ${{ steps.commit.outputs.revision }}
+        run: bash scripts/release_image_tags.sh "$RELEASE_TAG" "$REVISION" > "$RUNNER_TEMP/image-tags.txt"
+
+      - name: Log in to ghcr.io
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish the proved image
+        if: github.event_name == 'release'
+        env:
+          IMAGE: ghcr.io/aywengo/kafka-sre-verifier-mcp
+          IMAGE_ID: ${{ steps.proved.outputs.image_id }}
+          REVISION: ${{ steps.commit.outputs.revision }}
+        run: |
+          label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_ID")"
+          [ "$label" = "$REVISION" ] || { echo "the revision label '$label' differs from the resolved commit" >&2; exit 1; }
+          published=""
+          while IFS= read -r tag; do
+            docker tag "$IMAGE_ID" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+            published="$published $tag"
+          done < "$RUNNER_TEMP/image-tags.txt"
+          [ -n "$published" ] || { echo "no tags were derived" >&2; exit 1; }
+          digests="$(docker image inspect --format '{{json .RepoDigests}}' "$IMAGE_ID")"
+          echo "repo digests: $digests"
+          echo "Published $IMAGE with tags:$published. Digests: $digests" >> "$GITHUB_STEP_SUMMARY"

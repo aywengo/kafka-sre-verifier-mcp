@@ -22,7 +22,7 @@ Fine-tuned open-weight LLMs improve SRE reasoning, but weights alone cannot guar
 
 ## Status
 
-Implemented: a deterministic core with five verification tools, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, CI, two knowledge-base lookup tools (`lookup_fact_frames`, `lookup_kb`) over an optional verified public bundle and an optional private overlay, and an eighth, optional and strictly secondary tool, `evaluate_risk`, that asks a judge model on the same machine for a semantic risk review (off by default). The ontology dependency is pinned to the merged, not yet released `kafka-sre-ontology` 0.3.0 commit (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
+Implemented: a deterministic core with five verification tools, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, CI, two knowledge-base lookup tools (`lookup_fact_frames`, `lookup_kb`) over an optional verified public bundle and an optional private overlay, and an eighth, optional and strictly secondary tool, `evaluate_risk`, that asks a judge model on the same machine for a semantic risk review (off by default). The ontology dependency is pinned to the published `kafka-sre-ontology` release `v0.3.0` (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
 
 ## Run it
 
@@ -46,7 +46,7 @@ uv run kafka-sre-verifier-mcp --transport http --port 8765
 Options: `--transport {stdio,http}` (required), `--host` (http only; default `127.0.0.1`), `--port` (http only; default `8765`, `0` picks a free port), `--deadline-ms` (default `2000`, range 50..30000), `--bundle-dir <path>` and `--overlay-dir <path>` (both optional, both transports; see [Knowledge base](#knowledge-base)), `--enable-risk-judge`, `--judge-url`, `--judge-model` and `--judge-timeout-ms` (optional, both transports; see [Secondary risk evaluator](#secondary-risk-evaluator)), `--version`. There are no other flags. On start the HTTP server writes one `listening` line with the real bound address to stderr:
 
 ```json
-{"event":"listening","host":"127.0.0.1","level":"info","ontology_version":"0.3.0","pin_status":"unreleased-commit","port":8765,"transport":"http","ts":"2026-12-06T00:52:13.344Z"}
+{"event":"listening","host":"127.0.0.1","level":"info","ontology_version":"0.3.0","pin_status":"release","port":8765,"transport":"http","ts":"2026-12-06T00:52:13.344Z"}
 ```
 
 With the knowledge base (paths relative to a clone; the directories are read once at start):
@@ -126,7 +126,7 @@ The request carries no evidence, so the service cannot attest ownership of the b
     "requires_human_approval": false,
     "...": "..."
   },
-  "ontology": {"package": "ksre", "version": "0.3.0", "pin_status": "unreleased-commit", "...": "..."},
+  "ontology": {"package": "ksre", "version": "0.3.0", "pin_status": "release", "...": "..."},
   "grants_write_authority": false
 }
 ```
@@ -248,7 +248,7 @@ Rules, request limits, the policy table and `details.judge` are in [`docs/contra
 
 ## Cloud readiness
 
-The `Dockerfile` builds a minimal image that runs as user `10001` and needs no writable path. `bash scripts/container_proof.sh` builds it, runs it with a read-only root, no capabilities and no network, and checks the result; CI runs the same script. The default command binds `127.0.0.1` only. The Kubernetes manifests in [`docs/cloud-deployment.md`](docs/cloud-deployment.md) are a reference contract, documentation only: this repository deploys nothing.
+The `Dockerfile` builds a minimal image that runs as user `10001` and needs no writable path. `bash scripts/container_proof.sh` builds it, runs it with a read-only root, no capabilities and no network, and checks the result; CI runs the same script. The default command binds `127.0.0.1` only. The Kubernetes manifests in [`docs/cloud-deployment.md`](docs/cloud-deployment.md) are a reference contract, documentation only: this repository deploys nothing. Publishing a GitHub release of this repository publishes the image to `ghcr.io/aywengo/kafka-sre-verifier-mcp` (workflow `.github/workflows/release-image.yml`), tagged with the release tag, the same tag without a leading `v`, and `sha-<short commit>`; the tag `latest` is never pushed, and the pushed image is the one the proof script just proved. Manifests still reference the image by digest, and the repository still deploys nothing.
 
 The HTTP transport serves three operational `GET` routes: `/healthz` (liveness), `/readyz` (readiness) and `/metrics` (Prometheus text, closed label sets). `--audit-log` writes one structured audit record per verification call to stderr; the record holds closed words and a request hash, never the request ([`docs/audit-v1.md`](docs/audit-v1.md)). A non-loopback bind is possible only with `--bind-non-loopback` (contract section 8). The service has no authentication, no rate limit and no tenant separation; where those attach is described in [`docs/cloud-integration.md`](docs/cloud-integration.md).
 
@@ -296,7 +296,7 @@ Anything the service cannot evaluate yields a verdict that does not permit execu
 
 ## Ontology pin
 
-The service verifies against `kafka-sre-ontology`, pinned to a full commit SHA in the direct reference in `pyproject.toml` and recorded in [`src/ksre_verifier/ontology_pin.json`](src/ksre_verifier/ontology_pin.json) together with the ontology's published bundle digest. The pin is the merged, not yet released 0.3.0 commit (`pin_status: "unreleased-commit"`; the ontology has published no release or tag yet), and at startup the service verifies the installed files with the ontology's own bundle check (`ksre.bundle.published_digest()` equals the pinned digest and `ksre.bundle.check()` reports no differences). The pin moves to a 0.3.x release (with its release tag and published digest) when one is published; from then on `scripts/check_ontology_pin.py`, which runs in CI (pull requests, pushes, daily), fails until it does. It only warns when GitHub is unreachable. A 0.2.x pin is no longer valid. GitHub disables scheduled workflows after 60 days without repository activity, so the daily pin check is a convenience, not a guarantee; it also runs on every pull request and push.
+The service verifies against `kafka-sre-ontology`, pinned to a full commit SHA in the direct reference in `pyproject.toml` and recorded in [`src/ksre_verifier/ontology_pin.json`](src/ksre_verifier/ontology_pin.json) together with the ontology's published bundle digest. The pin is the published release `v0.3.0` (`pin_status: "release"`, `release_tag: "v0.3.0"`), still recorded with the full commit SHA, and at startup the service verifies the installed files with the ontology's own bundle check (`ksre.bundle.published_digest()` equals the pinned digest and `ksre.bundle.check()` reports no differences). `scripts/check_ontology_pin.py`, which runs in CI (pull requests, pushes, daily), verifies that the pinned tag is a published release of the ontology, names the pin version and resolves to the pinned commit, and that the bundle digest published at that commit equals the pinned digest. It only warns when GitHub is unreachable. A 0.2.x pin is no longer valid. GitHub disables scheduled workflows after 60 days without repository activity, so the daily pin check is a convenience, not a guarantee; it also runs on every pull request and push.
 
 ## Shared fixture suite
 
