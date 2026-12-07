@@ -13,8 +13,9 @@ Not part of the test suite (it uses the network). Exit codes:
   never a failure).
 * 1: the pin version is below the minimum release; or a release pin names a tag that is not a published release,
   does not name the pin version, resolves to another commit, or whose published digest differs from the pin, or the
-  tag or the manifest does not exist (HTTP 404, or 422 for the tag); or the pin is an unreleased commit while the ontology has published a release or tag at or above that line (move the pin
-  to the published release and its published bundle digest).
+  tag or the manifest does not exist (HTTP 404, or 422 for the tag); or the pin is an unreleased commit while the
+  ontology has published a release or tag at or above that line (move the pin to the published release and its
+  published bundle digest).
 * 2: the pin file or the minimum cannot be read (a repository error, not a network problem).
 
 The default-branch ``pyproject.toml`` version is deliberately not a signal: the default branch can run ahead of the
@@ -168,7 +169,17 @@ Fetch = Callable[[str, bool], Any]
 
 def _is_api_url(url: str) -> bool:
     parts = urllib.parse.urlsplit(url)
-    return parts.scheme == "https" and parts.hostname == API_HOST and parts.username is None and parts.password is None
+    try:
+        port = parts.port
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https"
+        and parts.hostname == API_HOST
+        and port in (None, 443)
+        and parts.username is None
+        and parts.password is None
+    )
 
 
 class _ApiOnlyRedirects(urllib.request.HTTPRedirectHandler):

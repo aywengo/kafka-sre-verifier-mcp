@@ -1534,10 +1534,10 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   the pin version, is not among the ontology's published GitHub releases (drafts and prereleases
   do not count), resolves to a commit other than the pinned `git_commit`, or when the
   `contract-manifest.json` digest published at that commit differs from the pinned
-  `bundle_digest`, or the tag or the manifest does not exist. For an `unreleased-commit` pin it exits 1 when the ontology repository has
-  published a GitHub release or tag at or above the pin's minor line (the version with the pin's
-  major and minor and patch 0, never below the minimum); the fix is to move the pin to the
-  published release and its published bundle digest. Exit 0 otherwise; a fact that cannot be
+  `bundle_digest`, or the tag or the manifest does not exist. For an `unreleased-commit` pin it
+  exits 1 when the ontology repository has published a GitHub release or tag at or above the pin's
+  minor line (the version with the pin's major and minor and patch 0, never below the minimum); the
+  fix is to move the pin to the published release and its published bundle digest. Exit 0 otherwise; a fact that cannot be
   fetched is a warning with exit 0, and a definite mismatch in another fact still fails. The
   default-branch `pyproject.toml` version is not a signal (the default branch can run ahead of the
   last release).

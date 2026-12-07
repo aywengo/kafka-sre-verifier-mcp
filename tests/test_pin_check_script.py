@@ -9,6 +9,7 @@ import io
 import sys
 import json
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -269,6 +270,40 @@ def test_the_redirect_handler_keeps_the_token_on_the_api():
             handler.redirect_request(request, None, 301, "Moved", {}, refused)
     followed = handler.redirect_request(request, None, 301, "Moved", {}, "https://api.github.com/y")
     assert followed is not None and followed.full_url == "https://api.github.com/y"
+    with pytest.raises(urllib.error.HTTPError):
+        handler.redirect_request(request, None, 301, "Moved", {}, "https://api.github.com:8443/y")
+    on_default_port = handler.redirect_request(request, None, 301, "Moved", {}, "https://api.github.com:443/y")
+    assert on_default_port is not None and on_default_port.full_url == "https://api.github.com:443/y"
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://api.github.com/y", True),
+        ("https://api.github.com:443/y", True),
+        ("https://api.github.com:8443/y", False),
+        ("https://api.github.com:bad/y", False),
+        ("https://user@api.github.com/y", False),
+    ],
+)
+def test_is_api_url_requires_the_default_port(url, expected):
+    assert script._is_api_url(url) is expected
+
+
+def test_the_opener_has_only_the_token_safe_redirect_handler():
+    assert [type(h) for h in script._OPENER.handlers if isinstance(h, urllib.request.HTTPRedirectHandler)] == [script._ApiOnlyRedirects]
+
+
+def test_fetch_goes_through_open(monkeypatch):
+    seen = []
+
+    def fake_open(request, timeout):
+        seen.append(request.full_url)
+        return io.BytesIO(b"ok")
+
+    monkeypatch.setattr(script, "_open", fake_open)
+    assert script._fetch("https://api.github.com/x", True) == b"ok"
+    assert seen == ["https://api.github.com/x"]
 
 
 @pytest.mark.parametrize("url", ["http://api.github.com/x", "https://" + ".".join(("other", "example", "org")) + "/x", "file:///x"])
