@@ -9,7 +9,7 @@ strictly secondary risk evaluator, `evaluate_risk` (sections 2.9 and 13). The sh
 (section 10).
 
 Every rule below was checked against the behaviour of the pinned ontology package (`ksre` 0.3.0,
-the merged, not yet released commit and its published bundle digest recorded in
+the published release `v0.3.0`, its commit and its published bundle digest recorded in
 `src/ksre_verifier/ontology_pin.json`). Verdicts, violation codes, the fail-closed table and the
 payload checks come from the ontology (`ksre.verdicts`, `definitions/verification.yaml`); this
 document says how the service uses them and never restates them as its own vocabulary.
@@ -378,9 +378,9 @@ fields; tool-specific data lives in `details` and is never part of the verdict.
   "details": {"...tool-specific, never part of the verdict..."},
   "ontology": {"package": "ksre", "repository": "https://github.com/aywengo/kafka-sre-ontology",
                "version": "0.3.0", "git_commit": "a0c74966ec2e931f410a045b2c2f9f63d95a94c8",
-               "release_tag": null,
+               "release_tag": "v0.3.0",
                "bundle_digest": "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a",
-               "pin_status": "unreleased-commit"},
+               "pin_status": "release"},
   "grants_write_authority": false
 }
 ```
@@ -1499,9 +1499,9 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   hex>`, and a 40-hex `git_commit`.
 - `pin_status: "release"` requires a non-null `release_tag`; the digest is copied from what the
   ontology project publishes for that release.
-- `pin_status: "unreleased-commit"` requires `release_tag: null`. The current pin is the merged,
-  not yet released 0.3.0 commit and the bundle digest published in that commit's
-  `contract-manifest.json`. It moves to a 0.3.x release when one is published.
+- `pin_status: "unreleased-commit"` requires `release_tag: null`.
+- The current pin is the published release `v0.3.0` (`pin_status: "release"`): the commit that tag
+  resolves to and the bundle digest published in that commit's `contract-manifest.json`.
 - The digest is never computed by a recipe of this service: it is the ontology's own published
   digest (`ksre.bundle.published_digest()`), and integrity is verified with the ontology's own
   `ksre.bundle.check()`.
@@ -1530,12 +1530,17 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   `listening` line (with a knowledge-base flag it writes the `kb-loaded` line of 8.1).
 - `scripts/check_ontology_pin.py` (standard library only; network; run by CI on pull requests,
   pushes and a daily schedule; NOT part of the test suite): exit 1 when the pin version is below
-  `MINIMUM_ONTOLOGY_RELEASE`, or when the pin is an `unreleased-commit` and the ontology
-  repository has published a GitHub release or tag at or above the pin's minor line (the version
-  with the pin's major and minor and patch 0, never below the minimum); the fix is to move the
-  pin to the published release and its published bundle digest. Exit 0 otherwise; a network
-  problem is a warning with exit 0. The default-branch `pyproject.toml` version is not a signal
-  (it already says 0.3.0 for the pinned, unreleased commit).
+  `MINIMUM_ONTOLOGY_RELEASE`. For a `release` pin it also exits 1 when `release_tag` does not name
+  the pin version, is not among the ontology's published GitHub releases (drafts and prereleases
+  do not count), resolves to a commit other than the pinned `git_commit`, or when the
+  `contract-manifest.json` digest published at that commit differs from the pinned
+  `bundle_digest`, or the tag or the manifest does not exist. For an `unreleased-commit` pin it exits 1 when the ontology repository has
+  published a GitHub release or tag at or above the pin's minor line (the version with the pin's
+  major and minor and patch 0, never below the minimum); the fix is to move the pin to the
+  published release and its published bundle digest. Exit 0 otherwise; a fact that cannot be
+  fetched is a warning with exit 0, and a definite mismatch in another fact still fails. The
+  default-branch `pyproject.toml` version is not a signal (the default branch can run ahead of the
+  last release).
 - The fixture file records the ontology version and bundle digest it was baselined against; tests
   assert both equal the pin, so moving the pin forces a deliberate re-baseline.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import inspect
 import io
@@ -21,7 +22,13 @@ sys.modules["check_ontology_pin"] = script
 spec.loader.exec_module(script)
 
 UNRELEASED = {"version": "0.3.0", "pin_status": "unreleased-commit"}
-RELEASE = {"version": "0.3.1", "pin_status": "release"}
+COMMIT = "a0c74966ec2e931f410a045b2c2f9f63d95a94c8"
+OTHER_COMMIT = "b0c74966ec2e931f410a045b2c2f9f63d95a94c8"
+DIGEST = "sha256:" + "0123456789abcdef" * 4
+OTHER_DIGEST = "sha256:" + "fedcba9876543210" * 4
+RELEASE = {"package": "ksre", "repository": "https://github.com/o/r", "version": "0.3.0", "git_commit": COMMIT,
+           "release_tag": "v0.3.0", "bundle_digest": DIGEST, "pin_status": "release"}
+GOOD = script.ReleaseFacts(COMMIT, DIGEST)
 
 
 def test_script_reads_the_same_minimum_and_pin_as_the_package():
@@ -63,7 +70,7 @@ def test_unreleased_pin_fails_once_the_pin_line_is_published_by_a_release_or_a_t
 
 
 def test_the_default_branch_version_is_not_a_signal():
-    """The ontology main branch already says 0.3.0 (merged, unreleased): that must not fail the check."""
+    """The default branch can run ahead of the last release (it may already say 0.3.0): that must not fail the check."""
     assert script.decide(UNRELEASED, "0.3.0", [], []).code == 0
     assert not hasattr(script, "tomllib")
     assert "pyproject" not in inspect.getsource(script.discover)
@@ -93,8 +100,182 @@ def test_unreleased_pin_passes_while_the_line_has_not_been_published(releases, t
     assert script.decide(UNRELEASED, "0.3.0", releases, tags).code == 0
 
 
+def test_release_pin_passes_when_published_and_verified():
+    outcome = script.decide(RELEASE, "0.3.0", ["v0.3.0"], [], (), GOOD)
+    assert outcome.code == 0 and outcome.message.startswith("ok:") and "release v0.3.0 at 0.3.0" in outcome.message and "verified" in outcome.message
+
+
 def test_release_pin_passes_even_when_newer_versions_exist():
-    assert script.decide(RELEASE, "0.3.0", ["v0.3.1", "v0.4.0"], ["v0.4.0"]).code == 0
+    assert script.decide(RELEASE, "0.3.0", ["v0.3.1", "v0.4.0", "v0.3.0"], ["v0.4.0"], (), GOOD).code == 0
+
+
+@pytest.mark.parametrize("pin,releases,facts,expected", [
+    (RELEASE, ["v0.3.1"], GOOD, "not a published release"),
+    (RELEASE, [], GOOD, "not a published release"),
+    ({**RELEASE, "release_tag": "v0.3.1"}, ["v0.3.1"], GOOD, "does not name the pin version"),
+    ({**RELEASE, "release_tag": None}, ["v0.3.0"], GOOD, "does not name the pin version"),
+    ({**RELEASE, "release_tag": "latest"}, ["latest"], GOOD, "does not name the pin version"),
+    ({**RELEASE, "release_tag": "v0.3.0-rc1"}, ["v0.3.0-rc1"], GOOD, "does not name the pin version"),
+    ({k: v for k, v in RELEASE.items() if k != "release_tag"}, ["v0.3.0"], GOOD, "does not name the pin version"),
+    (RELEASE, ["v0.3.0"], script.ReleaseFacts(OTHER_COMMIT, DIGEST), OTHER_COMMIT),
+    (RELEASE, ["v0.3.0"], script.ReleaseFacts(COMMIT, OTHER_DIGEST), OTHER_DIGEST),
+])
+def test_release_pin_fails_on_a_definite_mismatch(pin, releases, facts, expected):
+    outcome = script.decide(pin, "0.3.0", releases, [], (), facts)
+    assert outcome.code == 1 and outcome.message.startswith("FAIL:") and expected in outcome.message
+
+
+def test_a_mismatch_names_the_pinned_and_the_published_value():
+    message = script.decide(RELEASE, "0.3.0", ["v0.3.0"], [], (), script.ReleaseFacts(OTHER_COMMIT, OTHER_DIGEST)).message
+    assert COMMIT in message and OTHER_COMMIT in message and DIGEST in message and OTHER_DIGEST in message
+
+
+@pytest.mark.parametrize("unavailable,facts,named", [
+    (("releases",), GOOD, "published releases"),
+    ((), script.ReleaseFacts(None, DIGEST), "commit of tag v0.3.0"),
+    ((), script.ReleaseFacts(COMMIT, None), "bundle digest published"),
+    (("releases",), script.ReleaseFacts(None, None), "published releases"),
+])
+def test_release_pin_warns_when_a_fact_is_unavailable(unavailable, facts, named):
+    outcome = script.decide(RELEASE, "0.3.0", ["v0.3.0"], [], unavailable, facts)
+    assert outcome.code == 0 and outcome.message.startswith("warning:") and named in outcome.message
+
+
+def test_release_pin_without_any_facts_is_a_warning():
+    assert script.decide(RELEASE, "0.3.0", ["v0.3.0"], []).message.startswith("warning:")
+
+
+@pytest.mark.parametrize("unavailable,facts", [
+    (("releases",), script.ReleaseFacts(OTHER_COMMIT, DIGEST)),
+    ((), script.ReleaseFacts(None, OTHER_DIGEST)),
+    ((), script.ReleaseFacts(OTHER_COMMIT, None)),
+])
+def test_a_mismatch_still_fails_when_another_fact_is_unavailable(unavailable, facts):
+    assert script.decide(RELEASE, "0.3.0", ["v0.3.0"], [], unavailable, facts).code == 1
+
+
+def test_a_tag_missing_from_the_releases_fails_even_when_the_other_facts_are_unavailable():
+    assert script.decide(RELEASE, "0.3.0", ["v0.3.1"], [], (), script.ReleaseFacts(None, None)).code == 1
+
+
+def test_a_draft_or_prerelease_with_the_pinned_tag_is_not_published():
+    def fake(url, with_token):
+        return json.dumps([{"tag_name": "v0.3.0", "draft": True}, {"tag_name": "v0.3.0", "prerelease": True}]).encode()
+
+    releases, _, unavailable = script.discover("o", "r", fake, with_tags=False)
+    assert releases == [] and unavailable == ()
+    assert script.decide(RELEASE, "0.3.0", releases, [], unavailable, GOOD).code == 1
+
+
+def test_release_facts_with_a_fake_fetch_quotes_and_stays_on_the_api():
+    calls = []
+    manifest = base64.b64encode(json.dumps({"digest": DIGEST, "files": []}).encode()).decode()
+
+    def fake(url, with_token):
+        calls.append((url, with_token))
+        if "/commits/" in url:
+            return json.dumps({"sha": COMMIT}).encode()
+        return json.dumps({"content": manifest, "encoding": "base64"}).encode()
+
+    assert script.release_facts("o", "r", RELEASE, fake) == GOOD
+    assert [u for u, _ in calls] == ["https://api.github.com/repos/o/r/commits/tags/v0.3.0", f"https://api.github.com/repos/o/r/contents/contract-manifest.json?ref={COMMIT}"]
+    assert all(with_token for _, with_token in calls)
+    odd = {**RELEASE, "release_tag": "v0.3.0/../x?y", "git_commit": "main"}
+    assert script.release_facts("o", "r", odd, lambda u, t: pytest.fail("no URL for a malformed pin")) == script.ReleaseFacts()
+
+
+@pytest.mark.parametrize("reply", [b"not json", b"[]", b'{"sha": 3}', b'{"message": "rate limited"}', b'{"content": "@@@"}'])
+def test_release_facts_treats_a_bad_reply_as_unavailable(reply):
+    assert script.release_facts("o", "r", RELEASE, lambda u, t: reply) == script.ReleaseFacts()
+
+
+def test_release_facts_treats_a_failing_fetch_as_unavailable():
+    def failing(url, with_token):
+        raise urllib.error.URLError("offline")
+
+    assert script.release_facts("o", "r", RELEASE, failing) == script.ReleaseFacts()
+
+
+def _http(code):
+    return urllib.error.HTTPError("https://api.github.com/x", code, "x", {}, None)
+
+
+def _fetch_failing_on(marker, error):
+    def fake(url, with_token):
+        if marker in url:
+            raise error
+        if "/commits/" in url:
+            return json.dumps({"sha": COMMIT}).encode()
+        return json.dumps({"content": base64.b64encode(json.dumps({"digest": DIGEST}).encode()).decode()}).encode()
+
+    return fake
+
+
+@pytest.mark.parametrize("marker,code,expected", [
+    ("/contents/", 404, script.ReleaseFacts(COMMIT, script.NOT_FOUND)),
+    ("/commits/", 404, script.ReleaseFacts(script.NOT_FOUND, DIGEST)),
+    ("/commits/", 422, script.ReleaseFacts(script.NOT_FOUND, DIGEST)),
+    ("/contents/", 422, script.ReleaseFacts(COMMIT, None)),
+    ("/contents/", 403, script.ReleaseFacts(COMMIT, None)),
+    ("/contents/", 500, script.ReleaseFacts(COMMIT, None)),
+    ("/commits/", 403, script.ReleaseFacts(None, DIGEST)),
+    ("/commits/", 429, script.ReleaseFacts(None, DIGEST)),
+    ("/commits/", 500, script.ReleaseFacts(None, DIGEST)),
+])
+def test_release_facts_distinguishes_absent_from_unavailable(marker, code, expected):
+    assert script.release_facts("o", "r", RELEASE, _fetch_failing_on(marker, _http(code))) == expected
+
+
+@pytest.mark.parametrize("facts,expected", [
+    (script.ReleaseFacts(script.NOT_FOUND, DIGEST), "the release tag v0.3.0 does not exist in the ontology repository"),
+    (script.ReleaseFacts(COMMIT, script.NOT_FOUND), f"no contract-manifest.json is published at commit {COMMIT}"),
+])
+def test_a_missing_tag_or_manifest_fails(facts, expected):
+    outcome = script.decide(RELEASE, "0.3.0", ["v0.3.0"], [], (), facts)
+    assert outcome.code == 1 and outcome.message.startswith("FAIL:") and expected in outcome.message
+
+
+@pytest.mark.parametrize("marker,code,exit_code", [
+    ("/contents/", 404, 1), ("/commits/", 404, 1), ("/commits/", 422, 1),
+    ("/contents/", 403, 0), ("/contents/", 500, 0), ("/commits/", 403, 0), ("/commits/", 500, 0),
+])
+def test_main_exit_code_for_an_http_error(monkeypatch, capsys, marker, code, exit_code):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    pin = load_pin()
+    manifest = base64.b64encode(json.dumps({"digest": pin["bundle_digest"]}).encode()).decode()
+
+    def fake_open(request, timeout):
+        url = request.full_url
+        if marker in url:
+            raise _http(code)
+        if "/releases?" in url:
+            return Response(json.dumps([{"tag_name": pin["release_tag"]}]).encode())
+        if "/commits/" in url:
+            return Response(json.dumps({"sha": pin["git_commit"]}).encode())
+        return Response(json.dumps({"content": manifest}).encode())
+
+    monkeypatch.setattr(script, "_open", fake_open)
+    assert script.main() == exit_code
+    out = capsys.readouterr()
+    assert (out.err.startswith("FAIL:") if exit_code else out.out.startswith("warning:"))
+
+
+def test_the_redirect_handler_keeps_the_token_on_the_api():
+    handler = script._ApiOnlyRedirects()
+    request = script.urllib.request.Request("https://api.github.com/x", headers={"Authorization": "Bearer t"})
+    other = "https://" + ".".join(("other", "example", "org")) + "/y"
+    for refused in (other, "http://api.github.com/y"):
+        with pytest.raises(urllib.error.HTTPError):
+            handler.redirect_request(request, None, 301, "Moved", {}, refused)
+    followed = handler.redirect_request(request, None, 301, "Moved", {}, "https://api.github.com/y")
+    assert followed is not None and followed.full_url == "https://api.github.com/y"
+
+
+@pytest.mark.parametrize("url", ["http://api.github.com/x", "https://" + ".".join(("other", "example", "org")) + "/x", "file:///x"])
+def test_fetch_refuses_a_non_api_url_before_opening_anything(monkeypatch, url):
+    monkeypatch.setattr(script, "_open", lambda request, timeout: pytest.fail("no request may be made"))
+    with pytest.raises(ValueError):
+        script._fetch(url, True)
 
 
 def test_unavailable_signals_warn_but_do_not_fail():
@@ -167,38 +348,109 @@ def test_discover_stops_at_the_page_cap_and_reports_an_unexpected_reply():
     assert script.discover("o", "r", odd) == ([], [], ("releases", "tags"))
 
 
-def test_token_is_sent_to_the_api_only_and_never_printed(monkeypatch, capsys):
-    token = "KSRE-SYNTHETIC-SECRET-MARKER-07"
-    monkeypatch.setenv("GITHUB_TOKEN", token)
+class Response(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _serve(monkeypatch, commit_sha=COMMIT, digest=None, releases=None):
+    """Fake request opener serving a published release of the packaged pin; returns the list of (url, Authorization) seen."""
+    pin = load_pin()
+    digest = pin["bundle_digest"] if digest is None else digest
+    releases = [{"tag_name": pin["release_tag"], "draft": False, "prerelease": False}] if releases is None else releases
     seen = []
-
-    class Response(io.BytesIO):
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
 
     def fake_urlopen(request, timeout):
         seen.append((request.full_url, request.get_header("Authorization")))
-        return Response(b"[]")
+        url = request.full_url
+        if "/releases?" in url:
+            return Response(json.dumps(releases).encode())
+        if "/commits/" in url:
+            return Response(json.dumps({"sha": commit_sha}).encode())
+        if "/contents/contract-manifest.json" in url:
+            return Response(json.dumps({"content": base64.b64encode(json.dumps({"digest": digest}).encode()).decode()}).encode())
+        raise AssertionError(f"unexpected URL {url}")
 
-    monkeypatch.setattr(script.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(script, "_open", fake_urlopen)
+    return seen
+
+
+def test_main_verifies_the_packaged_release_pin(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    seen = _serve(monkeypatch)
+    assert script.main() == 0
+    out = capsys.readouterr()
+    assert out.out.startswith("ok:") and "release v0.3.0 at 0.3.0" in out.out and out.err == ""
+    pin = load_pin()
+    assert [url for url, _ in seen] == [
+        "https://api.github.com/repos/aywengo/kafka-sre-ontology/releases?per_page=100&page=1",
+        f"https://api.github.com/repos/aywengo/kafka-sre-ontology/commits/tags/{pin['release_tag']}",
+        f"https://api.github.com/repos/aywengo/kafka-sre-ontology/contents/contract-manifest.json?ref={pin['git_commit']}",
+    ]
+
+
+def test_main_fails_when_the_tag_resolves_to_a_different_commit(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    _serve(monkeypatch, commit_sha=OTHER_COMMIT)
+    assert script.main() == 1
+    err = capsys.readouterr().err
+    assert err.startswith("FAIL:") and OTHER_COMMIT in err
+
+
+def test_main_fails_when_the_published_digest_differs(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    _serve(monkeypatch, digest=OTHER_DIGEST)
+    assert script.main() == 1
+    assert OTHER_DIGEST in capsys.readouterr().err
+
+
+def test_main_fails_when_the_tag_is_not_a_published_release(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    _serve(monkeypatch, releases=[{"tag_name": "v0.3.0", "draft": True}])
+    assert script.main() == 1
+    assert "not a published release" in capsys.readouterr().err
+
+
+def test_token_is_sent_to_the_api_only_and_never_printed(monkeypatch, capsys):
+    token = "KSRE-SYNTHETIC-SECRET-MARKER-07"
+    monkeypatch.setenv("GITHUB_TOKEN", token)
+    seen = _serve(monkeypatch)
     assert script.main() == 0
     out = capsys.readouterr()
     assert token not in out.out and token not in out.err
-    assert [auth for url, auth in seen if "api.github.com" in url] == [f"Bearer {token}"] * 2
-    assert len(seen) == 2
+    assert len(seen) == 3
+    assert all(url.startswith("https://api.github.com/") for url, _ in seen)
+    assert [auth for _, auth in seen] == [f"Bearer {token}"] * 3
 
 
 def test_main_is_a_warning_not_a_failure_when_offline(monkeypatch, capsys):
     def offline(request, timeout):
         raise urllib.error.URLError("offline")
 
-    monkeypatch.setattr(script.urllib.request, "urlopen", offline)
+    monkeypatch.setattr(script, "_open", offline)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     assert script.main() == 0
     assert "warning" in capsys.readouterr().out
+
+
+def test_main_for_an_unreleased_pin_fetches_exactly_the_two_lists(monkeypatch, capsys, tmp_path):
+    pin_file = tmp_path / "ontology_pin.json"
+    pin_file.write_text(json.dumps({**load_pin(), "pin_status": "unreleased-commit", "release_tag": None}), encoding="utf-8")
+    monkeypatch.setattr(script, "PIN_PATH", pin_file)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    seen = []
+
+    def fake_urlopen(request, timeout):
+        seen.append(request.full_url)
+        return Response(b"[]")
+
+    monkeypatch.setattr(script, "_open", fake_urlopen)
+    assert script.main() == 0
+    assert capsys.readouterr().out.startswith("ok:")
+    assert [u.split("/repos/aywengo/kafka-sre-ontology/")[1] for u in seen] == ["releases?per_page=100&page=1", "tags?per_page=100&page=1"]
 
 
 @pytest.mark.parametrize("tag", [
