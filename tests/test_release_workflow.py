@@ -22,6 +22,11 @@ PROOF_SCRIPT = ROOT / "scripts" / "container_proof.sh"
 SHA = "b5cd8006fa8742453ff49546a9702413c8c4851a"
 SHORT = "sha-b5cd800"
 
+ARCH_JOBS = ("image-amd64", "image-arm64")
+RELEASE_REF = "${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || '' }}"
+DIGEST_RE = r"^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$"
+IMAGE = "ghcr.io/aywengo/kafka-sre-verifier-mcp"
+
 
 def _workflow() -> dict:
     return yaml.safe_load(WORKFLOW.read_text())
@@ -32,20 +37,26 @@ def _triggers() -> dict:
     return data["on"] if "on" in data else data[True]  # PyYAML reads the key `on` as True
 
 
-def _steps() -> list[dict]:
-    jobs = _workflow()["jobs"]
-    assert len(jobs) == 1
-    return next(iter(jobs.values()))["steps"]
+def _jobs() -> dict:
+    return _workflow()["jobs"]
 
 
-def _step(name_part: str) -> dict:
-    found = [s for s in _steps() if name_part in s.get("name", "")]
-    assert len(found) == 1, name_part
+def _steps(job: str) -> list[dict]:
+    return _jobs()[job]["steps"]
+
+
+def _step(job: str, name_part: str) -> dict:
+    found = [step for step in _steps(job) if name_part in step.get("name", "")]
+    assert len(found) == 1, (job, name_part, [step.get("name") for step in _steps(job)])
     return found[0]
 
 
-def _index(step: dict) -> int:
-    return _steps().index(step)
+def _index(job: str, step: dict) -> int:
+    return _steps(job).index(step)
+
+
+def _all_steps() -> list[tuple[str, dict]]:
+    return [(name, step) for name, job in _jobs().items() for step in job["steps"]]
 
 
 def _code_lines() -> list[str]:
@@ -70,44 +81,85 @@ def test_permissions_are_the_two_needed_and_no_job_widens_them() -> None:
 
 def test_every_action_is_pinned_and_checkout_matches_ci() -> None:
     lines = [line for line in _code_lines() if re.search(r"\buses:", line)]
-    assert lines
+    assert len(lines) == 3
     for line in lines:
         assert re.search(r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$", line.strip().lstrip("- ")), line
     ci_checkout = re.search(r"uses: (actions/checkout@[0-9a-f]{40}) # (v\d+\.\d+\.\d+)", CI.read_text())
     assert ci_checkout
-    assert all(f"uses: {ci_checkout.group(1)} # {ci_checkout.group(2)}" in line for line in lines)
-    checkout = _steps()[0]
-    assert checkout["uses"] == ci_checkout.group(1)
-    assert checkout["with"]["persist-credentials"] is False
+    pin = f"uses: {ci_checkout.group(1)} # {ci_checkout.group(2)}"
+    assert all(pin in line for line in lines)
+    for job in _jobs().values():
+        checkout = job["steps"][0]
+        assert checkout["uses"] == ci_checkout.group(1)
+        assert checkout["with"]["persist-credentials"] is False
+        assert "uses" not in yaml.safe_dump(job["steps"][1:])
 
 
-def test_one_job_builds_once_through_the_proof_and_runs_the_steps_in_order() -> None:
+def test_three_jobs_prove_natively_and_the_manifest_is_release_only() -> None:
+    jobs = _jobs()
+    assert list(jobs) == ["image-amd64", "image-arm64", "manifest"]
+    assert jobs["image-amd64"]["runs-on"] == "ubuntu-latest"
+    assert jobs["image-amd64"]["env"] == {"EXPECTED_ARCH": "amd64"}
+    assert jobs["image-arm64"]["runs-on"] == "ubuntu-24.04-arm"
+    assert jobs["image-arm64"]["env"] == {"EXPECTED_ARCH": "arm64"}
+    for name in ARCH_JOBS:
+        assert "if" not in jobs[name]
+        assert jobs[name]["outputs"] == {
+            "digest": "${{ steps.publish.outputs.digest }}",
+            "revision": "${{ steps.commit.outputs.revision }}",
+        }
+    manifest = jobs["manifest"]
+    assert manifest["runs-on"] == "ubuntu-latest"
+    assert manifest["needs"] == ["image-amd64", "image-arm64"]
+    assert manifest["if"] == "github.event_name == 'release'"
+    assert "outputs" not in manifest
+    assert "container_proof" not in yaml.safe_dump(manifest)
+    assert "needs.image-amd64" not in WORKFLOW.read_text()
+    assert "needs.image-arm64" not in WORKFLOW.read_text()
+
+
+def test_each_arch_job_proves_once_and_checks_revision_and_architecture() -> None:
     text = WORKFLOW.read_text()
     assert "docker build" not in text and "buildx" not in text
-    proof = _step("container proof")
-    assert "bash scripts/container_proof.sh" in proof["run"]
-    assert proof["env"]["REVISION"] == "${{ steps.commit.outputs.revision }}"
-    assert "git rev-parse HEAD" in _step("Resolve the commit")["run"]
-    login, publish = _step("Log in"), _step("Publish")
-    assert _index(_step("Resolve the commit")) < _index(proof) < _index(_step("Check the proved image"))
-    assert _index(_step("Check the proved image")) < _index(login) < _index(publish)
-    assert _index(_step("Derive")) < _index(login)
+    assert sum(step.get("run", "").count("scripts/container_proof.sh") for _, step in _all_steps()) == 2
+    for name in ARCH_JOBS:
+        proof = _step(name, "container proof")
+        check = _step(name, "Check the proved image")
+        assert proof["run"] == 'bash scripts/container_proof.sh "$LOCAL_TAG"'
+        assert proof["env"]["REVISION"] == "${{ steps.commit.outputs.revision }}"
+        assert "git rev-parse HEAD" in _step(name, "Resolve the commit")["run"]
+        assert _step(name, "Resolve the commit")["id"] == "commit"
+        assert check["id"] == "proved"
+        assert "org.opencontainers.image.revision" in check["run"]
+        assert "docker image inspect --format '{{.Architecture}}' \"$IMAGE_ID\"" in check["run"]
+        assert "$EXPECTED_ARCH" in check["run"]
+        assert _index(name, _step(name, "Resolve the commit")) < _index(name, proof) < _index(name, check)
+        assert "docker manifest" not in yaml.safe_dump(_jobs()[name])
 
 
-def test_publishing_steps_run_only_on_release_and_the_others_run_on_both() -> None:
-    for step in _steps():
+def test_publishing_steps_run_only_on_release_and_the_proof_runs_on_both() -> None:
+    for name in ARCH_JOBS:
+        for step_name in ("Resolve the commit", "container proof", "Check the proved image"):
+            assert "if" not in _step(name, step_name)
+        assert "if" not in _steps(name)[0]
+        for step_name in ("Check the release tag", "Log in", "Publish the proved image"):
+            assert _step(name, step_name)["if"] == "github.event_name == 'release'"
+        publish = _step(name, "Publish the proved image")
+        assert _index(name, _step(name, "Check the proved image")) < _index(name, _step(name, "Check the release tag"))
+        assert _index(name, _step(name, "Check the release tag")) < _index(name, _step(name, "Log in")) < _index(name, publish)
+    for job_name, step in _all_steps():
         run = step.get("run", "")
-        if re.search(r"docker (login|push|tag)", run):
-            assert step["if"] == "github.event_name == 'release'", step["name"]
-    for name in ("Resolve the commit", "container proof", "Check the proved image"):
-        assert "if" not in _step(name)
-    assert "if" not in _steps()[0]
-    assert _step("Derive")["if"] == "github.event_name == 'release'"
+        if re.search(r"docker (login|push|tag|manifest)", run):
+            assert step["if"] == "github.event_name == 'release'", (job_name, step.get("name"))
+    manifest = _jobs()["manifest"]
+    assert manifest["if"] == "github.event_name == 'release'"
+    for step_name in ("Log in", "Publish the multi-arch manifest"):
+        assert _step("manifest", step_name)["if"] == "github.event_name == 'release'"
 
 
 def test_event_text_reaches_scripts_only_through_env() -> None:
-    for step in _steps():
-        assert "${{" not in step.get("run", ""), step.get("name")
+    for job_name, step in _all_steps():
+        assert "${{" not in step.get("run", ""), (job_name, step.get("name"))
     text = WORKFLOW.read_text()
     for match in re.finditer(r"github\.event\.release\.tag_name", text):
         line = text[text.rfind("\n", 0, match.start()) + 1 : text.find("\n", match.end())]
@@ -120,49 +172,93 @@ def test_no_latest_tag_no_secrets_no_continue_on_error() -> None:
     assert "secrets." not in text
     for line in _code_lines():
         assert "latest" not in line.replace("ubuntu-latest", ""), line
-    assert "ghcr.io/aywengo/kafka-sre-verifier-mcp" in text
-    publish = _step("Publish")
-    assert "$IMAGE:$tag" in publish["run"] and "$IMAGE_ID" in publish["run"]
+    assert IMAGE in text
+    for name in ARCH_JOBS:
+        publish = _step(name, "Publish the proved image")
+        assert f'docker tag "$IMAGE_ID" "$IMAGE:sha-${{REVISION:0:7}}-${{EXPECTED_ARCH}}"' in publish["run"]
+        assert f'docker push "$IMAGE:sha-${{REVISION:0:7}}-${{EXPECTED_ARCH}}"' in publish["run"]
+        assert "$IMAGE:$tag" not in publish["run"]
+        assert publish["env"]["IMAGE"] == IMAGE
+        assert publish["env"]["IMAGE_ID"] == "${{ steps.proved.outputs.image_id }}"
 
 
-def test_the_token_reaches_only_the_login_step() -> None:
-    holders = [s for s in _steps() if "github.token" in yaml.safe_dump(s.get("env", {}))]
-    assert holders == [_step("Log in")]
-    assert WORKFLOW.read_text().count("github.token") == 1
+def test_the_token_reaches_only_the_login_steps() -> None:
+    holders = [step for _, step in _all_steps() if "github.token" in yaml.safe_dump(step.get("env", {}))]
+    logins = [_step(name, "Log in") for name in (*ARCH_JOBS, "manifest")]
+    assert holders == logins
+    assert WORKFLOW.read_text().count("github.token") == 3
 
 
-def test_step_links_are_pinned() -> None:
-    publish = _step("Publish")
-    assert publish["env"]["IMAGE_ID"] == "${{ steps.proved.outputs.image_id }}"
-    assert publish["env"]["REVISION"] == "${{ steps.commit.outputs.revision }}"
-    assert publish["env"]["IMAGE"] == "ghcr.io/aywengo/kafka-sre-verifier-mcp"
-    assert _step("Check the proved image")["id"] == "proved"
-    assert _step("Resolve the commit")["id"] == "commit"
-    assert [s for s in _steps() if s.get("id") == "proved"] == [_step("Check the proved image")]
-    assert [s for s in _steps() if s.get("id") == "commit"] == [_step("Resolve the commit")]
+def test_arch_publish_pushes_the_proved_image_by_digest() -> None:
+    for name, arch in (("image-amd64", "amd64"), ("image-arm64", "arm64")):
+        assert _jobs()[name]["env"]["EXPECTED_ARCH"] == arch
+        publish = _step(name, "Publish the proved image")
+        assert publish["id"] == "publish"
+        assert publish["env"]["REVISION"] == "${{ steps.commit.outputs.revision }}"
+        assert publish["env"]["IMAGE_ID"] == "${{ steps.proved.outputs.image_id }}"
+        assert "docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \"$IMAGE_ID\"" in publish["run"]
+        assert 'grep "^${IMAGE}@sha256:" | head -n 1' in publish["run"]
+        assert DIGEST_RE in publish["run"]
+        assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in publish["run"]
+        assert _step(name, "Check the proved image")["id"] == "proved"
+        assert [step for step in _steps(name) if step.get("id") == "publish"] == [publish]
 
 
 def test_checkout_ref_is_the_release_tag_on_release_events() -> None:
-    expected = "${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || '' }}"
-    assert _steps()[0]["with"]["ref"] == expected
+    for job_name, job in _jobs().items():
+        checkout = job["steps"][0]
+        assert checkout["with"]["ref"] == RELEASE_REF, job_name
+        assert checkout["with"]["persist-credentials"] is False
 
 
 def test_proof_and_check_share_the_local_tag_and_the_proof_passes_it() -> None:
-    proof, check = _step("container proof"), _step("Check the proved image")
-    assert proof["env"]["LOCAL_TAG"] == check["env"]["LOCAL_TAG"]
-    assert 'scripts/container_proof.sh "$LOCAL_TAG"' in proof["run"]
+    for name in ARCH_JOBS:
+        proof, check = _step(name, "container proof"), _step(name, "Check the proved image")
+        assert proof["env"]["LOCAL_TAG"] == check["env"]["LOCAL_TAG"] == "ksre-verifier:proof"
+        assert 'scripts/container_proof.sh "$LOCAL_TAG"' in proof["run"]
+        assert _jobs()[name]["runs-on"] in {"ubuntu-latest", "ubuntu-24.04-arm"}
 
 
-def test_derive_step_calls_the_tags_script_with_the_release_tag_and_revision() -> None:
-    derive = _step("Derive")
+def test_invalid_release_tags_are_refused_before_any_registry_call() -> None:
+    for name in ARCH_JOBS:
+        check = _step(name, "Check the release tag")
+        assert 'bash scripts/release_image_tags.sh "$RELEASE_TAG" "$REVISION" >/dev/null' in check["run"]
+        assert check["env"]["RELEASE_TAG"] == "${{ github.event.release.tag_name }}"
+        assert check["env"]["REVISION"] == "${{ steps.commit.outputs.revision }}"
+        assert "docker" not in check["run"]
+        assert _index(name, check) < _index(name, _step(name, "Log in"))
+    derive = _step("manifest", "Derive")
     assert 'bash scripts/release_image_tags.sh "$RELEASE_TAG" "$REVISION"' in derive["run"]
     assert derive["env"]["RELEASE_TAG"] == "${{ github.event.release.tag_name }}"
+    assert derive["env"]["REVISION"] == "${{ needs['image-amd64'].outputs.revision }}"
+    assert _index("manifest", derive) < _index("manifest", _step("manifest", "Log in"))
+
+
+def test_manifest_job_publishes_one_index_per_derived_tag() -> None:
+    check = _step("manifest", "Check the architecture revisions")
+    publish = _step("manifest", "Publish the multi-arch manifest")
+    assert check["env"]["REVISION_AMD64"] == "${{ needs['image-amd64'].outputs.revision }}"
+    assert check["env"]["REVISION_ARM64"] == "${{ needs['image-arm64'].outputs.revision }}"
+    assert "git rev-parse HEAD" in check["run"]
+    assert "$REVISION_AMD64" in check["run"] and "$REVISION_ARM64" in check["run"]
+    assert publish["env"]["IMAGE"] == IMAGE
+    assert publish["env"]["DIGEST_AMD64"] == "${{ needs['image-amd64'].outputs.digest }}"
+    assert publish["env"]["DIGEST_ARM64"] == "${{ needs['image-arm64'].outputs.digest }}"
+    assert 'docker manifest create "$IMAGE:$tag" "$DIGEST_AMD64" "$DIGEST_ARM64"' in publish["run"]
+    assert 'docker manifest push "$IMAGE:$tag"' in publish["run"]
+    assert 'docker manifest inspect "$IMAGE:$tag"' in publish["run"]
+    assert '\'"amd64"\'' in publish["run"] and '\'"arm64"\'' in publish["run"]
+    assert DIGEST_RE in publish["run"]
+    assert _index("manifest", check) < _index("manifest", _step("manifest", "Derive")) < _index("manifest", publish)
+    assert "container_proof" not in publish["run"]
+    assert "docker tag" not in publish["run"] and "docker push" not in publish["run"]
 
 
 def test_only_the_two_known_scripts_are_invoked() -> None:
-    for step in _steps():
+    for _, step in _all_steps():
         for script in re.findall(r"scripts/[\w./-]+", step.get("run", "")):
             assert script in {"scripts/container_proof.sh", "scripts/release_image_tags.sh"}, script
+    assert WORKFLOW.read_text().count("scripts/release_image_tags.sh") == 3
 
 
 def test_tags_script_never_mentions_docker() -> None:
