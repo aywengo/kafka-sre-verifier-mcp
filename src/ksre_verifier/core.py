@@ -62,11 +62,21 @@ def gate_of_call(tool: str, arguments: Any) -> str:
     return env.TOOL_EXECUTION
 
 
+def _judge_enabled_of(envelope: object) -> bool:
+    """The pre-handler ``details.judge.enabled`` of an envelope, or ``False`` when that flag cannot be read."""
+    try:
+        enabled = envelope["details"]["judge"]["enabled"]  # type: ignore[index]
+    except Exception:
+        return False
+    return enabled is True
+
+
 def floor_envelope(envelope: dict[str, Any], arguments: object) -> dict[str, Any]:
     """The block floor of ``evaluate_risk``: when the caller's ``deterministic_result`` carries the word ``block``, the
     answer is ``block`` whichever stage chose it. Every fail-closed answer is at least ``repair``, so this makes the verdict
     of any answer at least the verdict word the request carries. Never raises; applied to no other tool. The last-resort
-    answer (the raised copy does not validate) is ``transport_failure_envelope``, built strict: ``block`` in every gate."""
+    answer (the raised copy does not validate) is ``transport_failure_envelope``, built strict: ``block`` in every gate.
+    That last resort keeps the pre-handler ``judge.enabled`` of the envelope it replaces."""
     try:
         if not results.claims_block(arguments) or envelope["result"]["verdict"] == "block":
             return envelope
@@ -79,7 +89,41 @@ def floor_envelope(envelope: dict[str, Any], arguments: object) -> dict[str, Any
             return raised
     except Exception:
         pass
-    return transport_failure_envelope("malformed-payload", env.TOOL_EVALUATE_RISK, gate_of_call(env.TOOL_EVALUATE_RISK, arguments))
+    return transport_failure_envelope(
+        "malformed-payload",
+        env.TOOL_EVALUATE_RISK,
+        gate_of_call(env.TOOL_EVALUATE_RISK, arguments),
+        judge_enabled=_judge_enabled_of(envelope),
+    )
+
+
+def _static_envelopes(judge_enabled: bool) -> tuple[dict[tuple[str, str], dict[str, Any]], list[dict[str, Any]]]:
+    """Last-resort and other prebuilt envelopes for one judge configuration.
+
+    ``judge_enabled`` is reported only on ``evaluate_risk``. Both configurations are validated at startup.
+    """
+
+    def enabled(tool: str) -> bool:
+        return judge_enabled and tool == env.TOOL_EVALUATE_RISK
+
+    last = {
+        (tool, gate): env.internal_error_envelope(tool, gate, judge_enabled=enabled(tool))
+        for tool in env.TOOLS
+        for gate in (env.TOOL_EXECUTION, env.PROPOSAL)
+    }
+    static: list[dict[str, Any]] = [*last.values(), env.transport_failure_envelope("unknown-tool")]
+    static += [
+        env.internal_error_envelope(tool, gate, "evaluation-timeout", judge_enabled=enabled(tool))
+        for tool in env.TOOLS
+        for gate in (env.TOOL_EXECUTION, env.PROPOSAL)
+    ]
+    static += [
+        env.transport_failure_envelope(code, tool, gate, judge_enabled=enabled(tool))
+        for code in ("malformed-payload", "payload-too-large")
+        for tool in env.TOOLS
+        for gate in (env.TOOL_EXECUTION, env.PROPOSAL)
+    ]
+    return last, static
 
 
 class _Call:
@@ -114,16 +158,13 @@ class Verifier:
         self._kb = kb
         self._judge = judge  # any object with post_json(payload), model and timeout_ms; never imported here
         load_pin()  # fail early on an invalid pin
-        self._last_resort = {
-            (tool, gate): env.internal_error_envelope(tool, gate)
-            for tool in env.TOOLS
-            for gate in (env.TOOL_EXECUTION, env.PROPOSAL)
-        }
-        static = [*self._last_resort.values(), env.transport_failure_envelope("unknown-tool")]
-        static += [env.internal_error_envelope(t, g, "evaluation-timeout") for t in env.TOOLS for g in (env.TOOL_EXECUTION, env.PROPOSAL)]
-        static += [env.transport_failure_envelope(c, t, g) for c in ("malformed-payload", "payload-too-large") for t in env.TOOLS for g in (env.TOOL_EXECUTION, env.PROPOSAL)]
-        if not all(validate_envelope(e) for e in static):
+        # Pre-handler evaluate_risk envelopes must name the configured judge. Validate both shapes: a service
+        # with a judge and a service without one each keep a schema-valid last resort.
+        last_off, static_off = _static_envelopes(False)
+        last_on, static_on = _static_envelopes(True)
+        if not all(validate_envelope(item) for item in (*static_off, *static_on)):
             raise RuntimeError("static envelopes do not validate against the output schemas")
+        self._last_resort = last_on if self._judge is not None else last_off
 
     # ------------------------------------------------------------------ public surface
 
@@ -152,16 +193,21 @@ class Verifier:
                 return transport_failure_envelope("unknown-tool")
             tool = tool_name
             gate = gate_of_call(tool, arguments)
+            judge_enabled = self._prehandler_judge_enabled(tool)
             result, timed_out = self._run_with_deadline(tool, arguments, gate)
             if timed_out:
-                return env.internal_error_envelope(tool, gate, "evaluation-timeout")
+                return env.internal_error_envelope(tool, gate, "evaluation-timeout", judge_enabled=judge_enabled)
             if result is None or not validate_envelope(result):
-                return env.internal_error_envelope(tool, gate)
+                return env.internal_error_envelope(tool, gate, judge_enabled=judge_enabled)
             return result
         except Exception:
             return self._fallback(tool, gate)
 
     # ------------------------------------------------------------------ internals
+
+    def _prehandler_judge_enabled(self, tool: str) -> bool:
+        """True when this call is ``evaluate_risk`` and a judge is configured. The handler has not run."""
+        return tool == env.TOOL_EVALUATE_RISK and self._judge is not None
 
     def _fallback(self, tool: str, gate: str) -> dict[str, Any]:
         if tool not in env.TOOLS:
@@ -221,10 +267,11 @@ class Verifier:
         )
 
     def _evaluate_stages(self, tool: str, arguments: object, gate: str) -> dict[str, Any]:
+        judge_enabled = self._prehandler_judge_enabled(tool)
         # Stage 2: decoding limits.
         limit = decode.check_limits(arguments)
         if limit != decode.OK:
-            return transport_failure_envelope(limit, tool, gate)
+            return transport_failure_envelope(limit, tool, gate, judge_enabled=judge_enabled)
         assert isinstance(arguments, dict)
         args: dict[str, Any] = arguments
         # Stage 3: secrets. A manifest document is parsed first: the raw YAML text is not string-scanned
@@ -245,17 +292,21 @@ class Verifier:
         hit = secret_scan.scan(scan_args, raw_text_key=raw_key)
         if hit is not None:
             return env.build(
-                tool, results.forbidden(gate, secret_scan.RULE_ID, "unverified", sanitize_path(tool, hit.path))
+                tool,
+                results.forbidden(gate, secret_scan.RULE_ID, "unverified", sanitize_path(tool, hit.path)),
+                judge_enabled=judge_enabled,
             )
         if scan_args is args and tool == env.TOOL_CHECK_MANIFEST and isinstance(manifest_text, str):
-            return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml")
+            return env.missing_precondition(tool, gate, "malformed-payload", "/manifest_yaml", judge_enabled=judge_enabled)
         # Stage 4: forbidden operations: a shell fragment anywhere (both tools), then the verbs.
         fragment = forbidden.shell_fragment_path(
             args, yaml_exempt=tool == env.TOOL_CHECK_MANIFEST, full_evidence=tool in env.KB_TOOLS or tool == env.TOOL_EVALUATE_RISK
         )
         if fragment is not None:
             return env.build(
-                tool, results.forbidden(gate, forbidden.SHELL_FRAGMENT, "cited", sanitize_path(tool, fragment))
+                tool,
+                results.forbidden(gate, forbidden.SHELL_FRAGMENT, "cited", sanitize_path(tool, fragment)),
+                judge_enabled=judge_enabled,
             )
         if tool == env.TOOL_CHECK_ACTION:
             rule = forbidden.check(args)
@@ -264,22 +315,26 @@ class Verifier:
         # Stage 5: contract version.
         version = args.get("api_version")
         if not isinstance(version, str) or version != env.API_VERSION:
-            return env.fail_closed(tool, gate, results.UNKNOWN_SCHEMA, "unknown-api-version", "/api_version")
+            return env.fail_closed(
+                tool, gate, results.UNKNOWN_SCHEMA, "unknown-api-version", "/api_version", judge_enabled=judge_enabled
+            )
         # Stage 6: input schema, then explicit timestamp parsing.
         bad = self._schema_path(tool, args)
         if bad is not False:
-            return env.missing_precondition(tool, gate, "malformed-payload", bad)
+            return env.missing_precondition(tool, gate, "malformed-payload", bad, judge_enabled=judge_enabled)
         # Stage 7: expected ontology version, then expected bundle digest.
         pin = load_pin()
         expected = args.get("expected_ontology_version")
         if expected is not None and expected != pin["version"]:
             return env.fail_closed(
-                tool, gate, results.UNKNOWN_SCHEMA, "ontology-version-mismatch", "/expected_ontology_version"
+                tool, gate, results.UNKNOWN_SCHEMA, "ontology-version-mismatch", "/expected_ontology_version",
+                judge_enabled=judge_enabled,
             )
         expected_digest = args.get("expected_bundle_digest")
         if expected_digest is not None and expected_digest != pin["bundle_digest"]:
             return env.fail_closed(
-                tool, gate, results.UNKNOWN_SCHEMA, "bundle-digest-mismatch", "/expected_bundle_digest"
+                tool, gate, results.UNKNOWN_SCHEMA, "bundle-digest-mismatch", "/expected_bundle_digest",
+                judge_enabled=judge_enabled,
             )
         ctx = self._context(tool, args, gate)
         if tool == env.TOOL_PLAN_DIAGNOSTICS:

@@ -286,8 +286,12 @@ def make_handler(
                 pass
             self.close_connection = True
 
+        def _judge_enabled(self, tool: str | None) -> bool:
+            """Pre-handler ``evaluate_risk`` reports the configured judge; every other rejection does not."""
+            return tool == TOOL_EVALUATE_RISK and getattr(verifier, "_judge", None) is not None
+
         def _reject(self, status: int, code: str = "malformed-payload", tool: str | None = None, started: float | None = None, nbytes: int | None = None, gate: str | None = None, verification: bool = False) -> None:
-            envelope = transport_failure_envelope(code, tool, gate)
+            envelope = transport_failure_envelope(code, tool, gate, judge_enabled=self._judge_enabled(tool))
             if tool == TOOL_EVALUATE_RISK:
                 # The block floor of ``evaluate_risk`` also covers the answers made here (stdio floors them in the core);
                 # ``send_error`` can get here before ``_guard`` has set the arguments.
@@ -357,7 +361,7 @@ def make_handler(
                 # Whatever failed: exactly one static 500 envelope if nothing was answered yet, and exactly
                 # one log line if none was written, so a 5xx without a log line is impossible.
                 try:
-                    envelope = internal_error_envelope(self._tool, self._gate)
+                    envelope = internal_error_envelope(self._tool, self._gate, judge_enabled=self._judge_enabled(self._tool))
                     if self._tool == TOOL_EVALUATE_RISK:
                         envelope = floor_envelope(envelope, self._arguments)
                     if not self._written:
