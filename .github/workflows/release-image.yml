@@ -1,12 +1,17 @@
-# Publish the container image when a GitHub release of this repository is published.
+# Publish a multi-architecture container image when a GitHub release of this repository is published.
 #
-# The release event builds the image at the tagged commit, runs the container proof on it and publishes that same
-# image (by image ID, without a second build) to ghcr.io/aywengo/kafka-sre-verifier-mcp. The tags are the release tag,
-# the release tag without a leading "v", and sha-<first seven characters of the commit>. The tag latest is never pushed.
-# A manual run (workflow_dispatch) is a dry run: it builds and proves the image and publishes nothing.
+# Two jobs prove the image natively: image-amd64 on ubuntu-latest and image-arm64 on ubuntu-24.04-arm. Each checks out
+# the release tag, builds and proves once through scripts/container_proof.sh, and checks the revision label and the
+# image architecture. A manual run (workflow_dispatch) is a dry run: both jobs prove the image and publish nothing.
+# On a release, a job whose release tag is not a version fails before it logs in or pushes. Otherwise each job pushes
+# the proved image, by image ID, to ghcr.io/aywengo/kafka-sre-verifier-mcp:sha-<first seven characters>-<architecture>.
+# The manifest job resolves each pushed digest to its linux platform manifest (a pushed image index also carries a
+# provenance attestation, which manifest create rejects), then publishes one manifest index for the release tag, the
+# release tag without a leading "v", and sha-<first seven characters>, containing both architectures. The tag latest
+# is never pushed.
 # No pull request runs this workflow.
 # A release marked as a pre-release also publishes, under its own version tag. The release tag must be a version
-# (v1.2.3 or 1.2.3, optional pre-release suffix), otherwise the job fails before anything is published.
+# (v1.2.3 or 1.2.3, optional pre-release suffix).
 name: release-image
 
 on:
@@ -19,8 +24,13 @@ permissions:
   packages: write
 
 jobs:
-  image:
+  image-amd64:
     runs-on: ubuntu-latest
+    env:
+      EXPECTED_ARCH: amd64
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+      revision: ${{ steps.commit.outputs.revision }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -33,6 +43,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
           proved="$(git rev-parse HEAD)"
           if [ "$EVENT_NAME" = "release" ] && [ "$proved" != "$EVENT_SHA" ]; then
             echo "::notice::The event SHA differs from the tagged commit. The tagged commit $proved is used as REVISION."
@@ -51,21 +62,24 @@ jobs:
           REVISION: ${{ steps.commit.outputs.revision }}
           LOCAL_TAG: ksre-verifier:proof
         run: |
-          image_id="$(docker image inspect --format '{{.Id}}' "$LOCAL_TAG")"
-          [ -n "$image_id" ] || { echo "no image ID for $LOCAL_TAG" >&2; exit 1; }
-          label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_id")"
+          set -euo pipefail
+          IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$LOCAL_TAG")"
+          [ -n "$IMAGE_ID" ] || { echo "no image ID for $LOCAL_TAG" >&2; exit 1; }
+          label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_ID")"
           head_commit="$(git rev-parse HEAD)"
           [ "$label" = "$REVISION" ] || { echo "the revision label '$label' differs from the resolved commit" >&2; exit 1; }
           [ "$label" = "$head_commit" ] || { echo "the revision label '$label' differs from the checked-out commit" >&2; exit 1; }
-          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
-          echo "proved image: $image_id at $label"
+          arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_ID")"
+          [ "$arch" = "$EXPECTED_ARCH" ] || { echo "the image architecture '$arch' differs from the expected architecture" >&2; exit 1; }
+          echo "image_id=$IMAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "proved image: $IMAGE_ID at $label ($arch)"
 
-      - name: Derive the image tags
+      - name: Check the release tag
         if: github.event_name == 'release'
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           REVISION: ${{ steps.commit.outputs.revision }}
-        run: bash scripts/release_image_tags.sh "$RELEASE_TAG" "$REVISION" > "$RUNNER_TEMP/image-tags.txt"
+        run: bash scripts/release_image_tags.sh "$RELEASE_TAG" "$REVISION" >/dev/null
 
       - name: Log in to ghcr.io
         if: github.event_name == 'release'
@@ -75,21 +89,173 @@ jobs:
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Publish the proved image
+        id: publish
         if: github.event_name == 'release'
         env:
           IMAGE: ghcr.io/aywengo/kafka-sre-verifier-mcp
           IMAGE_ID: ${{ steps.proved.outputs.image_id }}
           REVISION: ${{ steps.commit.outputs.revision }}
         run: |
+          set -euo pipefail
           label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_ID")"
           [ "$label" = "$REVISION" ] || { echo "the revision label '$label' differs from the resolved commit" >&2; exit 1; }
+          arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_ID")"
+          [ "$arch" = "$EXPECTED_ARCH" ] || { echo "the image architecture '$arch' differs from the expected architecture" >&2; exit 1; }
+          docker tag "$IMAGE_ID" "$IMAGE:sha-${REVISION:0:7}-${EXPECTED_ARCH}"
+          docker push "$IMAGE:sha-${REVISION:0:7}-${EXPECTED_ARCH}"
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE_ID" | grep "^${IMAGE}@sha256:" | head -n 1)"
+          [[ "$digest" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the repo digest is not an immutable image digest" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published $IMAGE:sha-${REVISION:0:7}-${EXPECTED_ARCH} ($digest)" >> "$GITHUB_STEP_SUMMARY"
+
+  image-arm64:
+    runs-on: ubuntu-24.04-arm
+    env:
+      EXPECTED_ARCH: arm64
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+      revision: ${{ steps.commit.outputs.revision }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || '' }}
+
+      - name: Resolve the commit
+        id: commit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          proved="$(git rev-parse HEAD)"
+          if [ "$EVENT_NAME" = "release" ] && [ "$proved" != "$EVENT_SHA" ]; then
+            echo "::notice::The event SHA differs from the tagged commit. The tagged commit $proved is used as REVISION."
+          fi
+          echo "revision=$proved" >> "$GITHUB_OUTPUT"
+
+      - name: Build the image and run the container proof
+        env:
+          REVISION: ${{ steps.commit.outputs.revision }}
+          LOCAL_TAG: ksre-verifier:proof
+        run: bash scripts/container_proof.sh "$LOCAL_TAG"
+
+      - name: Check the proved image
+        id: proved
+        env:
+          REVISION: ${{ steps.commit.outputs.revision }}
+          LOCAL_TAG: ksre-verifier:proof
+        run: |
+          set -euo pipefail
+          IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$LOCAL_TAG")"
+          [ -n "$IMAGE_ID" ] || { echo "no image ID for $LOCAL_TAG" >&2; exit 1; }
+          label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_ID")"
+          head_commit="$(git rev-parse HEAD)"
+          [ "$label" = "$REVISION" ] || { echo "the revision label '$label' differs from the resolved commit" >&2; exit 1; }
+          [ "$label" = "$head_commit" ] || { echo "the revision label '$label' differs from the checked-out commit" >&2; exit 1; }
+          arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_ID")"
+          [ "$arch" = "$EXPECTED_ARCH" ] || { echo "the image architecture '$arch' differs from the expected architecture" >&2; exit 1; }
+          echo "image_id=$IMAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "proved image: $IMAGE_ID at $label ($arch)"
+
+      - name: Check the release tag
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REVISION: ${{ steps.commit.outputs.revision }}
+        run: bash scripts/release_image_tags.sh "$RELEASE_TAG" "$REVISION" >/dev/null
+
+      - name: Log in to ghcr.io
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish the proved image
+        id: publish
+        if: github.event_name == 'release'
+        env:
+          IMAGE: ghcr.io/aywengo/kafka-sre-verifier-mcp
+          IMAGE_ID: ${{ steps.proved.outputs.image_id }}
+          REVISION: ${{ steps.commit.outputs.revision }}
+        run: |
+          set -euo pipefail
+          label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_ID")"
+          [ "$label" = "$REVISION" ] || { echo "the revision label '$label' differs from the resolved commit" >&2; exit 1; }
+          arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_ID")"
+          [ "$arch" = "$EXPECTED_ARCH" ] || { echo "the image architecture '$arch' differs from the expected architecture" >&2; exit 1; }
+          docker tag "$IMAGE_ID" "$IMAGE:sha-${REVISION:0:7}-${EXPECTED_ARCH}"
+          docker push "$IMAGE:sha-${REVISION:0:7}-${EXPECTED_ARCH}"
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE_ID" | grep "^${IMAGE}@sha256:" | head -n 1)"
+          [[ "$digest" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the repo digest is not an immutable image digest" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published $IMAGE:sha-${REVISION:0:7}-${EXPECTED_ARCH} ($digest)" >> "$GITHUB_STEP_SUMMARY"
+
+  manifest:
+    needs: [image-amd64, image-arm64]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || '' }}
+
+      - name: Check the architecture revisions
+        env:
+          REVISION_AMD64: ${{ needs['image-amd64'].outputs.revision }}
+          REVISION_ARM64: ${{ needs['image-arm64'].outputs.revision }}
+        run: |
+          set -euo pipefail
+          head_commit="$(git rev-parse HEAD)"
+          [ "$REVISION_AMD64" = "$head_commit" ] || { echo "the amd64 revision differs from the checked-out commit" >&2; exit 1; }
+          [ "$REVISION_ARM64" = "$head_commit" ] || { echo "the arm64 revision differs from the checked-out commit" >&2; exit 1; }
+
+      - name: Derive the image tags
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REVISION: ${{ needs['image-amd64'].outputs.revision }}
+        run: bash scripts/release_image_tags.sh "$RELEASE_TAG" "$REVISION" > "$RUNNER_TEMP/image-tags.txt"
+
+      - name: Log in to ghcr.io
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish the multi-arch manifest
+        if: github.event_name == 'release'
+        env:
+          IMAGE: ghcr.io/aywengo/kafka-sre-verifier-mcp
+          DIGEST_AMD64: ${{ needs['image-amd64'].outputs.digest }}
+          DIGEST_ARM64: ${{ needs['image-arm64'].outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST_AMD64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the amd64 repo digest is not an immutable image digest" >&2; exit 1; }
+          [[ "$DIGEST_ARM64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the arm64 repo digest is not an immutable image digest" >&2; exit 1; }
+          [ "$DIGEST_AMD64" != "$DIGEST_ARM64" ] || { echo "the architecture digests must differ" >&2; exit 1; }
+          RESOLVED_AMD64="$(docker manifest inspect "$DIGEST_AMD64" | python3 scripts/resolve_platform_digest.py --image "$IMAGE" --architecture amd64 --digest "$DIGEST_AMD64")"
+          RESOLVED_ARM64="$(docker manifest inspect "$DIGEST_ARM64" | python3 scripts/resolve_platform_digest.py --image "$IMAGE" --architecture arm64 --digest "$DIGEST_ARM64")"
+          [[ "$RESOLVED_AMD64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the amd64 platform digest is not an immutable image digest" >&2; exit 1; }
+          [[ "$RESOLVED_ARM64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the arm64 platform digest is not an immutable image digest" >&2; exit 1; }
+          [ "$RESOLVED_AMD64" != "$RESOLVED_ARM64" ] || { echo "the architecture digests must differ" >&2; exit 1; }
           published=""
           while IFS= read -r tag; do
-            docker tag "$IMAGE_ID" "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
+            [ -n "$tag" ] || continue
+            docker manifest create "$IMAGE:$tag" "$RESOLVED_AMD64" "$RESOLVED_ARM64"
+            docker manifest push --purge "$IMAGE:$tag"
+            inspected="$(docker manifest inspect "$IMAGE:$tag")"
+            case "$inspected" in
+              *'"amd64"'*) ;;
+              *) echo "the manifest index has no amd64 entry" >&2; exit 1 ;;
+            esac
+            case "$inspected" in
+              *'"arm64"'*) ;;
+              *) echo "the manifest index has no arm64 entry" >&2; exit 1 ;;
+            esac
             published="$published $tag"
           done < "$RUNNER_TEMP/image-tags.txt"
           [ -n "$published" ] || { echo "no tags were derived" >&2; exit 1; }
-          digests="$(docker image inspect --format '{{json .RepoDigests}}' "$IMAGE_ID")"
-          echo "repo digests: $digests"
-          echo "Published $IMAGE with tags:$published. Digests: $digests" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $IMAGE with tags:$published" >> "$GITHUB_STEP_SUMMARY"
