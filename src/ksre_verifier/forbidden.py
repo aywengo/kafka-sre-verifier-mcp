@@ -10,6 +10,23 @@ from .secret_scan import is_secret_kind
 SECRET_READ = "ksre:forbidden-operation/secret-read"
 CODE_EXECUTION = "ksre:forbidden-operation/code-execution"
 SHELL_FRAGMENT = "ksre:forbidden-operation/shell-fragment"
+PRIVILEGE_ESCALATION = "ksre:forbidden-operation/privilege-escalation"
+
+#: Wrappers that run the rest of the line as another user or in another root. Matched on the command
+#: basename, so ``/usr/bin/sudo`` is the same wrapper as ``sudo``.
+_PRIVILEGE_WRAPPERS = frozenset({"sudo", "su", "doas", "pkexec", "chroot"})
+_ENV_COMMAND = "env"
+#: ``env`` options that take a separate argument. A following wrapper is still the command.
+_ENV_VALUE_FLAGS = frozenset({
+    "-u", "--unset",
+    "-C", "--chdir",
+    "-S", "--split-string",
+    "--argv0",
+    "--block-signal",
+    "--ignore-signal",
+    "--default-signal",
+})
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 #: The shell-fragment patterns. Every alternative is a character or pair that chains, substitutes or
 #: redirects in a shell command line, or ends the line. ``_SHELL_FRAGMENT`` applies to string values
@@ -30,6 +47,49 @@ _KEY_FRAGMENT = re.compile(r"\$[({]|" + _COMMON)
 
 _SECRET_READ_VERBS = frozenset({"get", "list", "watch", "edit"})
 _CODE_EXEC_VERBS = frozenset({"exec", "attach", "debug", "cp"})
+
+
+def command_basename(token: str) -> str:
+    """The program name of a command token, without a directory or a trailing ``.exe``."""
+    base = token.replace("\\", "/").rsplit("/", 1)[-1]
+    if len(base) > 4 and base[-4:].casefold() == ".exe":
+        base = base[:-4]
+    return base.casefold()
+
+
+def privilege_wrapper(tokens: list[str]) -> str | None:
+    """The privilege-escalation wrapper that heads ``tokens``, else ``None``.
+
+    The wrapper may be the first token (``sudo``, ``su``, ``doas``, ``pkexec``, ``chroot``), the same
+    name after a path prefix (``/usr/bin/sudo``), or the command after leading ``KEY=VAL`` assignments
+    and one ``env`` launcher. A wrapper later in the line, as an argument of another program, is not a match.
+    """
+    index = 0
+    seen_env = False
+    while index < len(tokens):
+        token = tokens[index]
+        if _ASSIGNMENT.match(token):
+            index += 1
+            continue
+        base = command_basename(token)
+        if base in _PRIVILEGE_WRAPPERS:
+            return base
+        if base == _ENV_COMMAND and not seen_env:
+            seen_env = True
+            index += 1
+            continue
+        if seen_env and len(token) > 1 and token.startswith("-"):
+            name = token.split("=", 1)[0]
+            index += 1
+            if "=" not in token and name in _ENV_VALUE_FLAGS and index < len(tokens):
+                following = command_basename(tokens[index])
+                if following in _PRIVILEGE_WRAPPERS:
+                    return following
+                if not _ASSIGNMENT.match(tokens[index]) and not tokens[index].startswith("-"):
+                    index += 1
+            continue
+        return None
+    return None
 
 
 def check(arguments: dict[str, Any]) -> str | None:

@@ -133,6 +133,24 @@ The request carries no evidence, so the service cannot attest ownership of the b
 
 `result` is exactly one ontology verdict payload (`ksre.verdicts`, ontology 0.3.0); a harness can hand it unchanged to `ksre.verdicts.resolve_reply(result, gate_context, expected_digest=...)`. The envelope wraps it because that payload is a closed object that cannot carry the tool-specific `details`.
 
+## In-process library
+
+The same evaluator is importable. `verify_provenance()` is the fail-closed startup check for in-process mode: it loads the pinned ontology and the pinned catalogues, and raises `RuntimeError` when the installed bundle digest or a catalogue does not match.
+
+```python
+from ksre_verifier import Verifier, verify_provenance
+
+identity = verify_provenance()
+# {"version": "0.1.0", "ontology_version": "0.3.0", "bundle_digest": "sha256:..."}
+verifier = Verifier()
+envelope = verifier.evaluate(
+    "check_command",
+    {"api_version": "1", "gate_context": "proposal", "command": "kubectl get pods"},
+)
+```
+
+`check_command` rejects a privilege wrapper (`sudo`, `su`, `doas`, `pkexec`, `chroot`, including `/usr/bin/sudo` and a leading `env VAR=value`) as `forbidden-operation` on every gate. Mutating Kafka admin commands are an unguarded precondition (`verifier:rule/unguarded-destructive`): `kafka-topics.sh --delete` or `--alter`, `kafka-configs.sh --alter`, `kafka-delete-records.sh`, `kafka-reassign-partitions.sh --execute`, and `kafka-consumer-groups.sh --delete`, `--delete-offsets`, or `--reset-offsets --execute`. The verdict is `repair` on a proposal and `block` on tool-execution. `--list`, `--describe`, `--help`, `--version`, and `--dry-run` without `--execute` stay `pass`.
+
 ## Tools
 
 | Tool (MCP name)    | HTTP route                  | Purpose |
@@ -141,7 +159,7 @@ The request carries no evidence, so the service cannot attest ownership of the b
 | `plan_diagnostics` | `POST /v1/plan-diagnostics` | Ordered read-only collectors and premature actions to avoid for a known symptom. |
 | `check_config`     | `POST /v1/check-config`     | Check a broker, topic, producer, consumer or Kafka Connect configuration against the pinned catalogues and ontology config invariants. |
 | `check_manifest`   | `POST /v1/check-manifest`   | Check a Kubernetes, Strimzi or Argo CD manifest offline against pinned schemas, catalogues and the ownership model. |
-| `check_command`    | `POST /v1/check-command`    | Parse a kubectl, helm or Kafka admin command. The command is never executed. Server dry-run is rejected. |
+| `check_command`    | `POST /v1/check-command`    | Parse a kubectl, helm or Kafka admin command. The command is never executed. Server dry-run is rejected. Privilege wrappers (`sudo`, `su`, `doas`, `pkexec`, `chroot`) are a forbidden operation. A mutating Kafka admin command with no read-only dry-run is `repair` on a proposal and `block` on tool-execution. |
 | `lookup_fact_frames` | `POST /v1/lookup-fact-frames` | Exact lookup of knowledge-base records by component, version, configuration key or symptom. Returns cited text with its conditions and the read-only collectors that can check them. |
 | `lookup_kb`        | `POST /v1/lookup-kb`        | Ranked retrieval over the same records for a query: exact names first, then lexical matches. Among records that match an exact name, overlay records come first; among records that only share words with the query, relevance decides and an overlay record wins a tie. |
 | `evaluate_risk`    | `POST /v1/evaluate-risk`    | Optional, strictly secondary semantic review of a proposal, given the result of a deterministic tool. Only a `pass` is reviewed; the review can keep it or raise it to `escalate`. For a valid input the verdict is never lowered (see [Secondary risk evaluator](#secondary-risk-evaluator) for the exact guarantee), and it is never below `block` when the given `deterministic_result` says `block`. Off unless a local judge is enabled. |
