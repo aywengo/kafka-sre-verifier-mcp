@@ -65,7 +65,7 @@ def _repair_builder():
     envelope = env.missing_precondition(TOOL_EVALUATE_RISK, "proposal", "malformed-payload")
     assert validate_envelope(envelope) and envelope["result"]["verdict"] == "repair"
 
-    def build(code, tool=None, gate=None):
+    def build(code, tool=None, gate=None, **_extra):
         return json.loads(canonical_json(envelope))
 
     return build

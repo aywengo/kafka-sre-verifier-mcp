@@ -84,8 +84,13 @@ def canonical_json(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def build(tool: str, result: dict[str, Any], **details: Any) -> dict[str, Any]:
-    """Assemble an envelope for ``tool`` around ``result``; every details member is present."""
+def build(tool: str, result: dict[str, Any], *, judge_enabled: bool = False, **details: Any) -> dict[str, Any]:
+    """Assemble an envelope for ``tool`` around ``result``; every details member is present.
+
+    ``judge_enabled`` is the pre-handler flag of ``evaluate_risk``: true only when the service has a judge
+    configured and this envelope was built before the handler decided anything. A ``judge`` object passed in
+    ``details`` (the handler) replaces that default entirely.
+    """
     if tool == TOOL_UNKNOWN:
         body: dict[str, Any] = {}
     else:
@@ -100,6 +105,8 @@ def build(tool: str, result: dict[str, Any], **details: Any) -> dict[str, Any]:
             body = copy.deepcopy(_CHECK_ACTION_DETAILS)
         elif tool == TOOL_EVALUATE_RISK:
             body = copy.deepcopy(_RISK_DETAILS)
+            if judge_enabled:
+                body["judge"]["enabled"] = True
         else:
             raise ValueError("unknown tool")
         body.update(copy.deepcopy(details))
@@ -119,16 +126,26 @@ def fail_closed(
     mode: str,
     rule_name: str,
     subject: str | None = None,
+    *,
+    judge_enabled: bool = False,
     **details: Any,
 ) -> dict[str, Any]:
     """Fail-closed envelope from ``ksre.verdicts.fail_closed`` (via ``results.fail_closed``)."""
-    return build(tool, results.fail_closed(mode, gate, rule_name, subject), **details)
+    return build(tool, results.fail_closed(mode, gate, rule_name, subject), judge_enabled=judge_enabled, **details)
 
 
 def missing_precondition(
-    tool: str, gate: str, rule_name: str, subject: str | None = None, **details: Any
+    tool: str,
+    gate: str,
+    rule_name: str,
+    subject: str | None = None,
+    *,
+    judge_enabled: bool = False,
+    **details: Any,
 ) -> dict[str, Any]:
-    return build(tool, results.missing_precondition(gate, [rule_name], subject), **details)
+    return build(
+        tool, results.missing_precondition(gate, [rule_name], subject), judge_enabled=judge_enabled, **details
+    )
 
 
 def gate_of_tool(tool: str, gate: str | None = None) -> str:
@@ -141,13 +158,16 @@ def gate_of_tool(tool: str, gate: str | None = None) -> str:
 _TRANSPORT_RULES = ("malformed-payload", "payload-too-large", "unknown-tool")
 
 
-def transport_failure_envelope(code: str, tool: str | None = None, gate: str | None = None) -> dict[str, Any]:
+def transport_failure_envelope(
+    code: str, tool: str | None = None, gate: str | None = None, *, judge_enabled: bool = False
+) -> dict[str, Any]:
     """Static envelope for failures before evaluation (decoding limits, routing): always ``block``.
 
     ``code`` is ``malformed-payload``, ``payload-too-large`` or ``unknown-tool``. The envelope
     ``tool`` is ``unknown`` for ``unknown-tool``; otherwise ``tool`` (default ``check_action``).
     The gate context is the one the tool defines or the one given; an unknowable gate is
     ``tool-execution``. The verdict is ``block`` in every gate context.
+    ``judge_enabled`` is reported on an ``evaluate_risk`` envelope and ignored for every other tool.
     """
     if code not in _TRANSPORT_RULES:
         raise ValueError("unsupported transport failure code")
@@ -160,17 +180,27 @@ def transport_failure_envelope(code: str, tool: str | None = None, gate: str | N
         elif tool not in TOOLS:
             raise ValueError("unknown tool")
         context = gate_of_tool(tool, gate)
-    return build(tool, results.missing_precondition(context, [code], strict=True))
+    return build(
+        tool, results.missing_precondition(context, [code], strict=True), judge_enabled=judge_enabled
+    )
 
 
-def internal_error_envelope(tool: str, gate: str, code: str = "evaluation-error") -> dict[str, Any]:
-    """Fail-closed envelope for an evaluation timeout or an internal error (a proposal-only tool always has the proposal gate)."""
+def internal_error_envelope(
+    tool: str, gate: str, code: str = "evaluation-error", *, judge_enabled: bool = False
+) -> dict[str, Any]:
+    """Fail-closed envelope for an evaluation timeout or an internal error (a proposal-only tool always has the proposal gate).
+
+    ``judge_enabled`` is reported on an ``evaluate_risk`` envelope and ignored for every other tool.
+    """
     if tool not in TOOLS:
         tool, gate = TOOL_UNKNOWN, TOOL_EXECUTION
     else:
         gate = gate_of_tool(tool, gate)
     mode = results.TIMEOUT if code == "evaluation-timeout" else results.MALFORMED_REPLY
-    return fail_closed(tool, gate, mode, "evaluation-timeout" if mode == results.TIMEOUT else "evaluation-error")
+    return fail_closed(
+        tool, gate, mode, "evaluation-timeout" if mode == results.TIMEOUT else "evaluation-error",
+        judge_enabled=judge_enabled,
+    )
 
 
 def output_schema_tool(tool: str) -> str:
