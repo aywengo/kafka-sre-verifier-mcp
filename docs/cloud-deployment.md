@@ -4,7 +4,7 @@ This document describes how to run `kafka-sre-verifier-mcp` as a container in a 
 
 Wire behaviour is defined in [`contract-v1.md`](contract-v1.md). The operational endpoints and the opt-in bind are in its section 8. The audit record is in [`audit-v1.md`](audit-v1.md). Where an authentication, tenancy or access-control question comes up, see [`cloud-integration.md`](cloud-integration.md).
 
-Names are placeholders: `verifier` is the service, `gateway` is the one caller that may reach it. There is no namespace, registry or cluster name in this document. Replace the placeholders with your own.
+Names are placeholders: `verifier` is the service, `gateway` is the one caller that may reach it. The manifests name no namespace, registry or cluster. Section 1 names the one registry path this repository publishes to. Replace the placeholders with your own.
 
 ## 1. The image
 
@@ -25,7 +25,7 @@ docker build --tag ksre-verifier:proof .
 docker build --build-arg REVISION=<commit> --tag ksre-verifier:proof .
 ```
 
-Reference the result in a manifest by digest, never by tag. The manifests below use the placeholder `<registry>/verifier@sha256:<digest>`. This repository does not publish an image.
+Reference the result in a manifest by digest, never by tag. The manifests below use the placeholder `<registry>/verifier@sha256:<digest>`. Publishing a GitHub release of this repository runs `.github/workflows/release-image.yml`. It builds the image at the tagged commit with `REVISION` set to that commit, runs the container proof on it, and publishes that same image to `ghcr.io/aywengo/kafka-sre-verifier-mcp` with three tags: the release tag (for example `v0.1.0`), the same tag without the leading `v` (`0.1.0`), and `sha-<first seven characters of the commit>`. It never publishes the tag `latest`. The release tag must be a version (`v1.2.3` or `1.2.3`, with an optional pre-release suffix); any other tag fails the job before anything is published, and a release marked as a pre-release publishes too, under its own tag. The workflow file that runs is the one at the tagged commit, so the tag must be on a commit that contains `.github/workflows/release-image.yml`; a release whose tag is on an older commit publishes nothing. The registry creates a new container package as private; until the owner of the package changes its visibility, pulling the image needs a login with read access to it. A manual run of the workflow is a dry run that builds and proves and publishes nothing. No pull request publishes an image. Tags can move, so manifests still reference the image by digest (the workflow prints the digest in its run summary), and the manifests below keep the placeholder `<registry>/verifier@sha256:<digest>`.
 
 ## 2. Runtime invariants the manifests rely on
 
@@ -247,7 +247,7 @@ These settings fit the Pod Security Standard `restricted`: it requires non-root,
 
 ## 7. The proof script
 
-`scripts/container_proof.sh [tag]` builds the image and checks the properties above. CI runs the same script in its `container` job. Run it locally with `bash scripts/container_proof.sh`. It uses `docker`, or the runtime named in `CONTAINER_RUNTIME` (`podman` is accepted and has not been exercised).
+`scripts/container_proof.sh [tag]` builds the image and checks the properties above. CI runs the same script in its `container` job. Run it locally with `bash scripts/container_proof.sh`. An optional `REVISION` environment variable is forwarded to the build as `--build-arg REVISION=...` and checked against the image's revision label; the release workflow sets it. It uses `docker`, or the runtime named in `CONTAINER_RUNTIME` (`podman` is accepted and has not been exercised).
 
 It starts the image with its own default user and default command, with `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--network none` and no tmpfs, and then shows:
 
@@ -260,4 +260,4 @@ It starts the image with its own default user and default command, with `--read-
 
 It removes the container on exit, also on failure, and it can be run twice in a row.
 
-What the proof does not show: it does not run a cluster, apply a manifest or test a network policy, and it does not test the non-loopback bind (`--bind-non-loopback`), which is tested in the unit tests of the service. It builds for the architecture of the machine that runs it. It does not scan or sign the image. `tests/test_container_contract.py` checks the Dockerfile, `.dockerignore` and the manifests in this document as text, without a container runtime.
+What the proof does not show: it does not run a cluster, apply a manifest or test a network policy, and it does not test the non-loopback bind (`--bind-non-loopback`), which is tested in the unit tests of the service. It builds for the architecture of the machine that runs it. It does not scan or sign the image. The published image is a single-architecture image built on the workflow runner (linux/amd64 on `ubuntu-latest`), and it is not signed and not scanned. `tests/test_container_contract.py` checks the Dockerfile, `.dockerignore` and the manifests in this document as text, without a container runtime.
