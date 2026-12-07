@@ -5,8 +5,10 @@
 # image architecture. A manual run (workflow_dispatch) is a dry run: both jobs prove the image and publish nothing.
 # On a release, a job whose release tag is not a version fails before it logs in or pushes. Otherwise each job pushes
 # the proved image, by image ID, to ghcr.io/aywengo/kafka-sre-verifier-mcp:sha-<first seven characters>-<architecture>.
-# The manifest job then publishes one manifest index for the release tag, the release tag without a leading "v", and
-# sha-<first seven characters>, containing both architectures. The tag latest is never pushed.
+# The manifest job resolves each pushed digest to its linux platform manifest (a pushed image index also carries a
+# provenance attestation, which manifest create rejects), then publishes one manifest index for the release tag, the
+# release tag without a leading "v", and sha-<first seven characters>, containing both architectures. The tag latest
+# is never pushed.
 # No pull request runs this workflow.
 # A release marked as a pre-release also publishes, under its own version tag. The release tag must be a version
 # (v1.2.3 or 1.2.3, optional pre-release suffix).
@@ -234,11 +236,16 @@ jobs:
           [[ "$DIGEST_AMD64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the amd64 repo digest is not an immutable image digest" >&2; exit 1; }
           [[ "$DIGEST_ARM64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the arm64 repo digest is not an immutable image digest" >&2; exit 1; }
           [ "$DIGEST_AMD64" != "$DIGEST_ARM64" ] || { echo "the architecture digests must differ" >&2; exit 1; }
+          RESOLVED_AMD64="$(docker manifest inspect "$DIGEST_AMD64" | python3 scripts/resolve_platform_digest.py --image "$IMAGE" --architecture amd64 --digest "$DIGEST_AMD64")"
+          RESOLVED_ARM64="$(docker manifest inspect "$DIGEST_ARM64" | python3 scripts/resolve_platform_digest.py --image "$IMAGE" --architecture arm64 --digest "$DIGEST_ARM64")"
+          [[ "$RESOLVED_AMD64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the amd64 platform digest is not an immutable image digest" >&2; exit 1; }
+          [[ "$RESOLVED_ARM64" =~ ^ghcr\.io/aywengo/kafka-sre-verifier-mcp@sha256:[0-9a-f]{64}$ ]] || { echo "the arm64 platform digest is not an immutable image digest" >&2; exit 1; }
+          [ "$RESOLVED_AMD64" != "$RESOLVED_ARM64" ] || { echo "the architecture digests must differ" >&2; exit 1; }
           published=""
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
-            docker manifest create "$IMAGE:$tag" "$DIGEST_AMD64" "$DIGEST_ARM64"
-            docker manifest push "$IMAGE:$tag"
+            docker manifest create "$IMAGE:$tag" "$RESOLVED_AMD64" "$RESOLVED_ARM64"
+            docker manifest push --purge "$IMAGE:$tag"
             inspected="$(docker manifest inspect "$IMAGE:$tag")"
             case "$inspected" in
               *'"amd64"'*) ;;

@@ -5,9 +5,12 @@ No container runtime and no network are used. The workflow itself is not run her
 
 from __future__ import annotations
 
+import importlib.util
+import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,12 @@ WORKFLOW = ROOT / ".github" / "workflows" / "release-image.yml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 TAGS_SCRIPT = ROOT / "scripts" / "release_image_tags.sh"
 PROOF_SCRIPT = ROOT / "scripts" / "container_proof.sh"
+RESOLVE_SCRIPT = ROOT / "scripts" / "resolve_platform_digest.py"
+_resolve_spec = importlib.util.spec_from_file_location("resolve_platform_digest", RESOLVE_SCRIPT)
+assert _resolve_spec is not None and _resolve_spec.loader is not None
+resolve_platform_digest = importlib.util.module_from_spec(_resolve_spec)
+sys.modules["resolve_platform_digest"] = resolve_platform_digest
+_resolve_spec.loader.exec_module(resolve_platform_digest)
 
 SHA = "b5cd8006fa8742453ff49546a9702413c8c4851a"
 SHORT = "sha-b5cd800"
@@ -244,25 +253,141 @@ def test_manifest_job_publishes_one_index_per_derived_tag() -> None:
     assert publish["env"]["IMAGE"] == IMAGE
     assert publish["env"]["DIGEST_AMD64"] == "${{ needs['image-amd64'].outputs.digest }}"
     assert publish["env"]["DIGEST_ARM64"] == "${{ needs['image-arm64'].outputs.digest }}"
-    assert 'docker manifest create "$IMAGE:$tag" "$DIGEST_AMD64" "$DIGEST_ARM64"' in publish["run"]
-    assert 'docker manifest push "$IMAGE:$tag"' in publish["run"]
-    assert 'docker manifest inspect "$IMAGE:$tag"' in publish["run"]
-    assert '\'"amd64"\'' in publish["run"] and '\'"arm64"\'' in publish["run"]
-    assert DIGEST_RE in publish["run"]
+    run = publish["run"]
+    assert 'docker manifest inspect "$DIGEST_AMD64"' in run
+    assert 'docker manifest inspect "$DIGEST_ARM64"' in run
+    assert 'python3 scripts/resolve_platform_digest.py --image "$IMAGE" --architecture amd64 --digest "$DIGEST_AMD64"' in run
+    assert 'python3 scripts/resolve_platform_digest.py --image "$IMAGE" --architecture arm64 --digest "$DIGEST_ARM64"' in run
+    assert 'docker manifest create "$IMAGE:$tag" "$RESOLVED_AMD64" "$RESOLVED_ARM64"' in run
+    assert 'docker manifest create "$IMAGE:$tag" "$DIGEST_AMD64" "$DIGEST_ARM64"' not in run
+    assert 'docker manifest push --purge "$IMAGE:$tag"' in run
+    assert 'docker manifest push "$IMAGE:$tag"' not in run
+    assert 'docker manifest inspect "$IMAGE:$tag"' in run
+    assert run.index("scripts/resolve_platform_digest.py") < run.index('docker manifest create "$IMAGE:$tag"')
+    assert run.index('docker manifest push --purge "$IMAGE:$tag"') < run.index('docker manifest inspect "$IMAGE:$tag"')
+    assert '[ "$RESOLVED_AMD64" != "$RESOLVED_ARM64" ]' in run
+    assert '\'"amd64"\'' in run and '\'"arm64"\'' in run
+    assert DIGEST_RE in run
     assert _index("manifest", check) < _index("manifest", _step("manifest", "Derive")) < _index("manifest", publish)
     assert "container_proof" not in publish["run"]
     assert "docker tag" not in publish["run"] and "docker push" not in publish["run"]
 
 
-def test_only_the_two_known_scripts_are_invoked() -> None:
+def test_only_the_known_release_scripts_are_invoked() -> None:
+    allowed = {"scripts/container_proof.sh", "scripts/release_image_tags.sh", "scripts/resolve_platform_digest.py"}
     for _, step in _all_steps():
         for script in re.findall(r"scripts/[\w./-]+", step.get("run", "")):
-            assert script in {"scripts/container_proof.sh", "scripts/release_image_tags.sh"}, script
+            assert script in allowed, script
     assert WORKFLOW.read_text().count("scripts/release_image_tags.sh") == 3
+    assert sum(step.get("run", "").count("scripts/resolve_platform_digest.py") for _, step in _all_steps()) == 2
 
 
 def test_tags_script_never_mentions_docker() -> None:
     assert "docker" not in TAGS_SCRIPT.read_text().lower()
+
+
+# ---------------------------------------------------------------- resolve_platform_digest.py
+
+
+def _sha(byte: str) -> str:
+    assert len(byte) == 2
+    return "sha256:" + byte * 32
+
+
+PUSHED = f"{IMAGE}@{_sha('ab')}"
+CHILD_AMD64 = _sha("11")
+CHILD_ARM64 = _sha("22")
+CHILD_AMD64_DUP = _sha("33")
+ATTESTATION = _sha("44")
+
+
+def _image_index(media_type: str, platforms: list[tuple[str, str]]) -> dict:
+    manifests = [
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": digest,
+            "size": 100,
+            "platform": {"architecture": arch, "os": "linux"},
+        }
+        for arch, digest in platforms
+    ]
+    manifests.append(
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": ATTESTATION,
+            "size": 50,
+            "platform": {"architecture": "unknown", "os": "unknown"},
+        }
+    )
+    return {"schemaVersion": 2, "mediaType": media_type, "manifests": manifests}
+
+
+def _resolve(document: dict, architecture: str, digest: str = PUSHED) -> str:
+    return resolve_platform_digest.resolve_platform_digest(
+        document, image=IMAGE, architecture=architecture, digest=digest
+    )
+
+
+@pytest.mark.parametrize(
+    "media_type",
+    [
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+    ],
+)
+def test_an_index_resolves_the_linux_platform_and_ignores_the_unknown_attestation(media_type: str) -> None:
+    document = _image_index(media_type, [("amd64", CHILD_AMD64), ("arm64", CHILD_ARM64)])
+    assert _resolve(document, "amd64") == f"{IMAGE}@{CHILD_AMD64}"
+    assert _resolve(document, "arm64") == f"{IMAGE}@{CHILD_ARM64}"
+    assert ATTESTATION not in _resolve(document, "amd64")
+
+
+@pytest.mark.parametrize("platforms", [[], [("arm64", CHILD_ARM64)]])
+def test_an_index_with_no_linux_platform_match_is_refused(platforms: list[tuple[str, str]]) -> None:
+    document = _image_index("application/vnd.oci.image.index.v1+json", platforms)
+    with pytest.raises(resolve_platform_digest.ResolveError, match=r"expected one linux/amd64 manifest, found 0$"):
+        _resolve(document, "amd64")
+
+
+def test_an_index_with_two_linux_platform_matches_is_refused() -> None:
+    document = _image_index(
+        "application/vnd.oci.image.index.v1+json",
+        [("amd64", CHILD_AMD64), ("amd64", CHILD_AMD64_DUP)],
+    )
+    with pytest.raises(resolve_platform_digest.ResolveError, match=r"expected one linux/amd64 manifest, found 2$"):
+        _resolve(document, "amd64")
+
+
+@pytest.mark.parametrize(
+    "media_type",
+    [
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.v2+json",
+    ],
+)
+def test_a_single_platform_manifest_is_passed_through(media_type: str) -> None:
+    document = {"schemaVersion": 2, "mediaType": media_type, "config": {"digest": CHILD_AMD64}, "layers": []}
+    assert _resolve(document, "amd64") == PUSHED
+    assert _resolve(document, "arm64") == PUSHED
+
+
+def test_cli_prints_the_resolved_reference_and_refuses_a_mismatch() -> None:
+    document = _image_index("application/vnd.oci.image.index.v1+json", [("amd64", CHILD_AMD64)])
+    resolved = subprocess.run(
+        [sys.executable, str(RESOLVE_SCRIPT), "--image", IMAGE, "--architecture", "amd64", "--digest", PUSHED],
+        input=json.dumps(document), capture_output=True, text=True, check=False,
+    )
+    assert resolved.returncode == 0, resolved.stderr
+    assert resolved.stdout == f"{IMAGE}@{CHILD_AMD64}\n"
+    assert resolved.stderr == ""
+    refused = subprocess.run(
+        [sys.executable, str(RESOLVE_SCRIPT), "--image", IMAGE, "--architecture", "amd64", "--digest", PUSHED],
+        input=json.dumps(_image_index("application/vnd.oci.image.index.v1+json", [])),
+        capture_output=True, text=True, check=False,
+    )
+    assert refused.returncode == 1
+    assert refused.stdout == ""
+    assert refused.stderr.strip() == "expected one linux/amd64 manifest, found 0"
 
 
 # ---------------------------------------------------------------- release_image_tags.sh
