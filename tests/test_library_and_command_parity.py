@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import shlex
+
 import pytest
 
 from fixture_support import assert_envelope_sane
@@ -37,10 +40,16 @@ DESTRUCTIVE = [
     f"kafka-consumer-groups.sh {BOOTSTRAP} --group g --reset-offsets --to-earliest --dry-run --execute",
 ]
 
+DRY_RUN_STILL_GATED = [
+    f"kafka-consumer-groups.sh {BOOTSTRAP} --delete --group g1 --dry-run",
+    f"kafka-consumer-groups.sh {BOOTSTRAP} --delete-offsets --group g1 --topic t1 --dry-run",
+]
+
 READ_ONLY = [
     f"kafka-topics.sh {BOOTSTRAP} --list",
     f"kafka-topics.sh {BOOTSTRAP} --describe --topic t1",
     f"kafka-consumer-groups.sh {BOOTSTRAP} --group g --reset-offsets --to-earliest --dry-run",
+    f"kafka-consumer-groups.sh {BOOTSTRAP} --reset-offsets --group g1 --topic t1 --to-earliest --dry-run",
     "kafka-topics.sh --version",
     "kafka-topics.sh --help",
     "kafka-delete-records.sh --help",
@@ -59,6 +68,10 @@ PRIVILEGE = [
     "pkexec kubectl get pods",
     "chroot /tmp kubectl get pods",
     ["sudo", "kubectl", "get", "pods"],
+    "env - sudo kubectl get pods",
+    'env -S "sudo kubectl get pods"',
+    "env -i sudo kubectl get pods",
+    "env --ignore-environment sudo kubectl get pods",
 ]
 
 
@@ -101,6 +114,13 @@ def test_verify_provenance_fails_closed_when_the_bundle_digest_does_not_match(mo
     assert "sha256" not in str(caught.value)
 
 
+def test_verify_provenance_fails_closed_when_the_installed_commit_differs(monkeypatch):
+    monkeypatch.setattr("ksre_verifier.ontology.installed_commit_id", lambda: "0" * 40)
+    with pytest.raises(RuntimeError, match="pinned ontology or catalogues failed verification") as caught:
+        verify_provenance()
+    assert "0" * 40 not in str(caught.value)
+
+
 def test_verify_provenance_fails_closed_when_a_catalogue_does_not_match(monkeypatch):
     def boom():
         raise CatalogueError("pinned catalogues do not match the pin")
@@ -132,6 +152,10 @@ def test_a_wrapper_named_only_as_an_argument_is_not_privilege_escalation():
     assert privilege_wrapper(["sudo", "kubectl", "get", "pods"]) == "sudo"
     assert privilege_wrapper(["/usr/bin/sudo", "kubectl"]) == "sudo"
     assert privilege_wrapper(["env", "FOO=1", "sudo", "id"]) == "sudo"
+    assert privilege_wrapper(shlex.split("env - sudo kubectl get pods")) == "sudo"
+    assert privilege_wrapper(shlex.split('env -S "sudo kubectl get pods"')) == "sudo"
+    assert privilege_wrapper(shlex.split("env -i sudo kubectl get pods")) == "sudo"
+    assert privilege_wrapper(shlex.split("env --ignore-environment doas id")) == "doas"
     verifier = Verifier()
     env = verifier.evaluate("check_command", {"api_version": "1", "command": "kubectl get pod sudo"})
     assert env["result"]["verdict"] == "pass"
@@ -154,6 +178,21 @@ def test_destructive_kafka_commands_are_an_unguarded_precondition(command, gate,
     assert_envelope_sane(env, "check_command")
 
 
+@pytest.mark.parametrize("command", DRY_RUN_STILL_GATED)
+@pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
+def test_dry_run_does_not_exempt_delete_or_delete_offsets(command, gate, verdict):
+    verifier = Verifier()
+    arguments = {"api_version": "1", "command": command}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = verifier.evaluate("check_command", arguments)
+    assert env["result"]["verdict"] == verdict
+    assert _codes(env) == ["missing-precondition"]
+    assert _rules(env) == ["verifier:rule/unguarded-destructive"]
+    assert validate_envelope(env)
+    assert_envelope_sane(env, "check_command")
+
+
 @pytest.mark.parametrize("command", READ_ONLY)
 def test_read_only_kafka_commands_pass(command):
     verifier = Verifier()
@@ -165,3 +204,35 @@ def test_read_only_kafka_commands_pass(command):
         assert env["result"]["verdict"] == "pass", command
         assert validate_envelope(env)
         assert_envelope_sane(env, "check_command")
+
+
+def test_privilege_and_destructive_commands_emit_schema_valid_audit_records():
+    from ksre_verifier.audit import build_record, guarded_line
+    from ksre_verifier.schemas import audit_validator
+
+    verifier = Verifier()
+    cases = [
+        ({"api_version": "1", "command": "sudo kubectl get pods"}, PRIVILEGE_ESCALATION),
+        (
+            {
+                "api_version": "1",
+                "gate_context": "proposal",
+                "command": f"kafka-topics.sh {BOOTSTRAP} --delete --topic t1",
+            },
+            "verifier:rule/unguarded-destructive",
+        ),
+        (
+            {
+                "api_version": "1",
+                "command": f"kafka-consumer-groups.sh {BOOTSTRAP} --delete --group g1 --dry-run",
+            },
+            "verifier:rule/unguarded-destructive",
+        ),
+    ]
+    for arguments, rule in cases:
+        env = verifier.evaluate("check_command", arguments)
+        record = json.loads(guarded_line(build_record(env, arguments, "http")))
+        assert list(audit_validator().iter_errors(record)) == []
+        assert record["verifier"]["rules"] == [rule]
+        assert "verifier.rules" not in record["withheld"]
+        assert record["schema_version"] == 1

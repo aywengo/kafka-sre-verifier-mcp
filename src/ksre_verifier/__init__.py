@@ -59,12 +59,13 @@ def __dir__() -> list[str]:
 def verify_provenance() -> dict[str, Any]:
     """Load the pinned ontology and catalogues and return their identity.
 
-    Calls ``get_ontology()``, ``load_pin()`` and ``pinned_data.catalogue_pin()``, then checks the
-    installed bundle again so a later mismatch still fails closed. Returns the verifier version, the
-    pinned ontology version and the bundle digest. Raises ``RuntimeError`` when the pin, the installed
-    bundle or a pinned catalogue does not match.
+    Calls ``get_ontology()``, ``load_pin()``, ``verify_installed_commit(pin=pin)`` and
+    ``pinned_data.catalogue_pin()``, then checks the installed bundle again so a later mismatch still
+    fails closed. Returns the verifier version, the pinned ontology version and the bundle digest.
+    Raises ``RuntimeError`` when the pin, the installed bundle, the installed commit or a pinned
+    catalogue does not match. An installed commit that cannot be known is not a failure.
     """
-    from .ontology import get_ontology, self_check
+    from .ontology import get_ontology, self_check, verify_installed_commit
     from .pin import load_pin
     from .pinned_data import CATALOGUE_COMMIT, catalogue_pin
 
@@ -72,6 +73,7 @@ def verify_provenance() -> dict[str, Any]:
         pin = load_pin()
         get_ontology()
         self_check(pin=pin)
+        verify_installed_commit(pin=pin)
         catalogues = catalogue_pin()
     except Exception as exc:
         raise RuntimeError("pinned ontology or catalogues failed verification") from exc

@@ -149,7 +149,7 @@ envelope = verifier.evaluate(
 )
 ```
 
-`check_command` rejects a privilege wrapper (`sudo`, `su`, `doas`, `pkexec`, `chroot`, including `/usr/bin/sudo` and a leading `env VAR=value`) as `forbidden-operation` on every gate. Mutating Kafka admin commands are an unguarded precondition (`verifier:rule/unguarded-destructive`): `kafka-topics.sh --delete` or `--alter`, `kafka-configs.sh --alter`, `kafka-delete-records.sh`, `kafka-reassign-partitions.sh --execute`, and `kafka-consumer-groups.sh --delete`, `--delete-offsets`, or `--reset-offsets --execute`. The verdict is `repair` on a proposal and `block` on tool-execution. `--list`, `--describe`, `--help`, `--version`, and `--dry-run` without `--execute` stay `pass`.
+`check_command` rejects a privilege wrapper (`sudo`, `su`, `doas`, `pkexec`, `chroot`, including `/usr/bin/sudo`, a leading `env VAR=value`, `env -` and `env -S`) as `forbidden-operation` on every gate. Mutating Kafka admin commands are an unguarded precondition (`verifier:rule/unguarded-destructive`): `kafka-topics.sh --delete` or `--alter`, `kafka-configs.sh --alter`, `kafka-delete-records.sh`, `kafka-reassign-partitions.sh --execute`, and `kafka-consumer-groups.sh --delete`, `--delete-offsets`, or `--reset-offsets --execute`. The verdict is `repair` on a proposal and `block` on tool-execution. `--list`, `--describe`, `--help`, `--version`, and `--reset-offsets --dry-run` without `--execute` stay `pass`. `--dry-run` does not exempt `--delete` or `--delete-offsets`.
 
 ## Tools
 

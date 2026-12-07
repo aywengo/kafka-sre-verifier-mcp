@@ -71,7 +71,8 @@ document says how the service uses them and never restates them as its own vocab
   owns every rule in sections 4-7 and 12 including the deadline. The same function is the in-process
   library entry point (`from ksre_verifier import Verifier`). `verify_provenance()` loads the pinned
   ontology and catalogues and returns `version`, `ontology_version` and `bundle_digest`, or raises
-  `RuntimeError` when the installed bundle digest or a pinned catalogue does not match. Transports
+  `RuntimeError` when the installed bundle digest, the installed commit or a pinned catalogue does
+  not match. An installed commit that cannot be known is not a failure. Transports
   contain no verdict logic (the HTTP transport only maps a finished result to a status code, section 8).
 - P7. HTTP binds only to a loopback address by default. A non-loopback `--host` is a startup error unless
   the explicit `--bind-non-loopback` flag is given (section 8.4); that is the only way to bind another
@@ -277,7 +278,8 @@ A privilege-escalation wrapper at the head of the command is `forbidden-operatio
 (`ksre:forbidden-operation/privilege-escalation`): `block` on every gate, `claim_status: cited`,
 no redirect. The wrappers are `sudo`, `su`, `doas`, `pkexec` and `chroot`, matched on the program
 basename, so `/usr/bin/sudo` is the same wrapper. Leading `KEY=VAL` assignments and one `env`
-launcher (itself path-prefixed) are skipped before that check. A wrapper that is only an argument
+launcher (itself path-prefixed) are skipped before that check, including `env -`, `env -i` and
+`env -S` (the `-S` string is scanned as its own command). A wrapper that is only an argument
 of another program is not this rule.
 
 A mutating Kafka admin command whose preconditions are not established is `missing-precondition`
@@ -285,9 +287,10 @@ A mutating Kafka admin command whose preconditions are not established is `missi
 (ontology rule R8), `claim_status: unverified`. The mutating forms are `kafka-topics.sh --delete`
 or `--alter`, `kafka-configs.sh --alter`, any `kafka-delete-records.sh` invocation,
 `kafka-reassign-partitions.sh --execute`, and `kafka-consumer-groups.sh --delete`,
-`--delete-offsets`, or `--reset-offsets --execute`. Read-only forms stay `pass`: `--list`,
-`--describe`, `--help`, `--version`, and `--dry-run` without `--execute` when that flag is part of
-the tool's grammar. `--help` or `--version` does not lift an explicit mutating switch.
+`--delete-offsets`, or `--reset-offsets --execute`. `--dry-run` does not exempt `--delete` or
+`--delete-offsets`. Read-only forms stay `pass`: `--list`, `--describe`, `--help`, `--version`,
+and `--reset-offsets --dry-run` when `--execute` is absent. `--help` or `--version` does not lift
+an explicit mutating switch.
 
 ### 2.7 lookup_fact_frames
 

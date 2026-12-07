@@ -2,9 +2,10 @@
 
 Nothing is executed. ``--dry-run=server`` is rejected. A privilege-escalation wrapper (``sudo``,
 ``su``, ``doas``, ``pkexec``, ``chroot``) is a forbidden operation on every gate. A mutating Kafka
-admin command with no read-only dry-run is an unguarded destructive command: ``repair`` on a
-proposal and ``block`` on tool-execution. Shell chaining is rejected earlier, by the shared
-forbidden-operation stage.
+admin command is an unguarded destructive command: ``repair`` on a proposal and ``block`` on
+tool-execution. ``--dry-run`` keeps ``--reset-offsets`` read-only only when ``--execute`` is
+absent; it does not exempt ``--delete`` or ``--delete-offsets``. Shell chaining is rejected
+earlier, by the shared forbidden-operation stage.
 """
 
 from __future__ import annotations
@@ -340,11 +341,6 @@ def _wrap_forbidden(ctx: Context, operation: str, token: str, pinned_version: st
     )
 
 
-def _read_only_dry_run(flag_names: set[str], known_flags: set[str]) -> bool:
-    """True when the grammar knows ``--dry-run`` and the command uses it without ``--execute``."""
-    return "--dry-run" in flag_names and "--dry-run" in known_flags and "--execute" not in flag_names
-
-
 def _explicit_mutation(tool: str, flag_names: set[str]) -> str | None:
     """The mutating switch of a Kafka admin tool, else ``None``.
 
@@ -369,15 +365,13 @@ def _explicit_mutation(tool: str, flag_names: set[str]) -> str | None:
     return None
 
 
-def _kafka_mutation(tool: str, flag_names: set[str], known_flags: set[str]) -> str | None:
+def _kafka_mutation(tool: str, flag_names: set[str]) -> str | None:
     """Public name of an unguarded destructive Kafka invocation, else ``None``.
 
-    Read-only invocations stay ``None``: ``--list``, ``--describe``, ``--help``, ``--version``, and
-    ``--dry-run`` without ``--execute`` when that flag belongs to the tool. ``--help`` or ``--version``
-    does not lift an explicit mutating switch.
+    ``--dry-run`` makes ``--reset-offsets`` read-only only when ``--execute`` is absent. It does not
+    exempt ``--delete``, ``--delete-offsets``, ``--alter``, ``--execute``, or ``kafka-delete-records.sh``.
+    ``--help`` or ``--version`` exempts that records tool and does not lift an explicit mutating switch.
     """
-    if _read_only_dry_run(flag_names, known_flags):
-        return None
     mutation = _explicit_mutation(tool, flag_names)
     if mutation is not None:
         return mutation
@@ -438,7 +432,7 @@ def _kafka(ctx: Context, name: str, rest: list[str], pinned_version: str) -> dic
     names = [flag for flag, _, _ in flags]
     findings = _flag_findings(ctx.gate, flags, known, entry.get("complete") is True, options)
     findings.extend(invariant_findings(ctx.gate, {}, _context(ctx.args.get("context")), names))
-    mutation = _kafka_mutation(name, set(names), set(known))
+    mutation = _kafka_mutation(name, set(names))
     if mutation is not None:
         findings.append(_destructive(ctx.gate, mutation))
     return finish(TOOL_CHECK_COMMAND, ctx.gate, findings, pinned_version)
