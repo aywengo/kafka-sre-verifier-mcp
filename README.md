@@ -141,7 +141,7 @@ The same evaluator is importable. `verify_provenance()` is the fail-closed start
 from ksre_verifier import Verifier, verify_provenance
 
 identity = verify_provenance()
-# {"version": "0.1.0", "ontology_version": "0.3.0", "bundle_digest": "sha256:..."}
+# {"version": "0.1.1", "ontology_version": "0.3.0", "bundle_digest": "sha256:..."}
 verifier = Verifier()
 envelope = verifier.evaluate(
     "check_command",

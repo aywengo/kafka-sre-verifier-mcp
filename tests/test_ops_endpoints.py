@@ -258,7 +258,7 @@ def test_metrics_content_type_and_parseable_exposition():
             "ksre_verifier_build_info", "ksre_verifier_verifications_total", "ksre_verifier_violations_total",
             "ksre_verifier_failures_total", "ksre_verifier_transport_rejections_total", "ksre_verifier_request_duration_seconds",
         }
-        assert [(name, labels) for name, labels, _ in samples] == [("ksre_verifier_build_info", {"version": "0.1.0", "ontology_version": "0.3.0"})]
+        assert [(name, labels) for name, labels, _ in samples] == [("ksre_verifier_build_info", {"version": "0.1.1", "ontology_version": "0.3.0"})]
 
 
 def test_counters_move_by_exactly_one_and_the_histogram_is_cumulative():

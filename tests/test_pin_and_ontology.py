@@ -136,7 +136,7 @@ def test_installed_ontology_version_equals_the_pin():
 def test_package_version():
     import ksre_verifier
 
-    assert ksre_verifier.__version__ == "0.1.0"
+    assert ksre_verifier.__version__ == "0.1.1"
     assert tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["license"] == "Apache-2.0"
 
 
