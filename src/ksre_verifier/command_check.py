@@ -478,6 +478,12 @@ def check_command(ctx: Context) -> dict[str, Any]:
     wrapper = privilege_wrapper(tokens)
     if wrapper is not None:
         return _wrap_forbidden(ctx, PRIVILEGE_ESCALATION, wrapper, KAFKA_VERSION)
+    # A forbidden inner kubectl or helm command stays block on every gate. This has to run
+    # before tool_version: env and KEY=VAL are not known programs, so a supplied version
+    # would otherwise fail closed as unknown-command-version (repair on a proposal).
+    env_forbidden = _env_wrapped_forbidden(ctx, tokens)
+    if env_forbidden is not None:
+        return env_forbidden
     program, name = _program(tokens[0])
     requested = ctx.args.get("tool_version")
     if requested is not None and (not program or not _version_ok(program, requested)):
@@ -485,9 +491,6 @@ def check_command(ctx: Context) -> dict[str, Any]:
     if program == "kafka":
         return _kafka(ctx, name, tokens[1:], KAFKA_VERSION)
     if program not in ("kubectl", "helm"):
-        wrapped = _env_wrapped_forbidden(ctx, tokens)
-        if wrapped is not None:
-            return wrapped
         return finish(
             TOOL_CHECK_COMMAND,
             ctx.gate,

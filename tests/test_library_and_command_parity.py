@@ -176,11 +176,13 @@ def test_privilege_wrappers_are_a_forbidden_operation_on_every_gate(command, gat
     assert_envelope_sane(env, "check_command")
 
 
-def _check(command, gate):
+def _check(command, gate, tool_version=None):
     verifier = Verifier()
     arguments = {"api_version": "1", "command": command}
     if gate is not None:
         arguments["gate_context"] = gate
+    if tool_version is not None:
+        arguments["tool_version"] = tool_version
     env = verifier.evaluate("check_command", arguments)
     assert validate_envelope(env)
     assert_envelope_sane(env, "check_command")
@@ -221,6 +223,67 @@ def test_ordinary_env_prefixed_commands_stay_invented(command, gate, verdict):
     assert env["result"]["verdict"] == verdict
     assert env["result"]["verdict"] != "pass"
     assert _rules(env) == ["verifier:rule/invented-command"]
+
+
+# tool_version is set on purpose. env and KEY=VAL are not known programs, so the version
+# check used to win and turn these into unknown-command-version (repair on a proposal).
+ENV_FORBIDDEN_WITH_VERSION = [
+    ("env kubectl get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("env kubectl get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("KUBECONFIG=/tmp/k kubectl get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("KUBECONFIG=/tmp/k kubectl get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env helm get values rel", "4.3.1", [SECRET_READ, SECRET_READ]),
+    ("env helm get values rel", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("FOO=1 helm get values rel", "4.3.1", [SECRET_READ, SECRET_READ]),
+    ("FOO=1 helm get values rel", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env kubectl exec pod -- sh", "1.37.1", [CODE_EXECUTION]),
+    ("env kubectl exec pod -- sh", "1.28.0", [CODE_EXECUTION]),
+    ("FOO=1 kubectl cp a b", "1.37.1", [CODE_EXECUTION]),
+    ("FOO=1 kubectl cp a b", "1.28.0", [CODE_EXECUTION]),
+    ("env kubectl apply --dry-run=server -f demo.yaml", "1.37.1", ["verifier:rule/server-dry-run"]),
+    ("env kubectl apply --dry-run=server -f demo.yaml", "1.28.0", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 kubectl delete pod p1 --dry-run=SERVER", "1.37.1", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 kubectl delete pod p1 --dry-run=SERVER", "1.28.0", ["verifier:rule/server-dry-run"]),
+    ("env helm install demo chart --dry-run=server", "4.3.1", ["verifier:rule/server-dry-run"]),
+    ("env helm install demo chart --dry-run=server", "1.28.0", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 helm install demo chart --dry-run=server", "4.3.1", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 helm install demo chart --dry-run=server", "1.28.0", ["verifier:rule/server-dry-run"]),
+]
+
+ENV_FORBIDDEN_SHAPES_WITH_VERSION = [
+    ("env kubectl -n prod get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("env kubectl -n prod get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env helm -n prod get values rel", "4.3.1", [SECRET_READ, SECRET_READ]),
+    ("env helm -n prod get values rel", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env -- kubectl get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("env -- kubectl get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    (["env", "-S", "kubectl get", "secret", "s1"], "1.37.1", [SECRET_READ, SECRET_READ]),
+    (["env", "-S", "kubectl get", "secret", "s1"], "1.28.0", [SECRET_READ, SECRET_READ]),
+]
+
+
+@pytest.mark.parametrize("command, tool_version, rules", ENV_FORBIDDEN_WITH_VERSION)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_forbidden_commands_stay_blocked_when_tool_version_is_set(command, tool_version, rules, gate):
+    env = _check(command, gate, tool_version)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == rules
+
+
+@pytest.mark.parametrize("command, tool_version, rules", ENV_FORBIDDEN_SHAPES_WITH_VERSION)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_forbidden_shapes_stay_blocked_when_tool_version_is_set(command, tool_version, rules, gate):
+    env = _check(command, gate, tool_version)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == rules
+
+
+@pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
+def test_ordinary_env_kubectl_with_a_pinned_tool_version_is_an_unknown_command_version(gate, verdict):
+    env = _check("env kubectl get pods", gate, "1.37.1")
+    assert env["result"]["verdict"] == verdict
+    assert env["result"]["verdict"] != "pass"
+    assert _rules(env) == ["verifier:rule/unknown-command-version"]
 
 
 @pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
