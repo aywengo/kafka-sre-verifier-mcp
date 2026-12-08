@@ -28,7 +28,7 @@ ALLOWED = {
     "code": m.VIOLATION_CODES | m.REJECTION_CODES | {m.OTHER},
     "failure_mode": m.FAILURE_MODES | {m.OTHER},
     "le": set(m.BUCKET_LABELS),
-    "version": {"0.1.0"},
+    "version": {"0.1.1"},
     "ontology_version": {"0.3.0"},
 }
 
@@ -79,7 +79,7 @@ def test_the_other_vocabularies():
 
 def test_a_fresh_registry_has_only_build_info():
     types, samples = parse_exposition(Metrics().render())
-    assert len(types) == 6 and [(n, l, v) for n, l, v in samples] == [("ksre_verifier_build_info", {"version": "0.1.0", "ontology_version": "0.3.0"}, 1.0)]
+    assert len(types) == 6 and [(n, l, v) for n, l, v in samples] == [("ksre_verifier_build_info", {"version": "0.1.1", "ontology_version": "0.3.0"}, 1.0)]
 
 
 def test_build_info_values_pass_a_strict_check_or_become_unknown():
