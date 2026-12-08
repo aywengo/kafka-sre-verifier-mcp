@@ -23,7 +23,7 @@ from ksre_verifier import (
     verify_provenance,
 )
 from ksre_verifier.envelope import validate_envelope
-from ksre_verifier.forbidden import PRIVILEGE_ESCALATION, privilege_wrapper
+from ksre_verifier.forbidden import CODE_EXECUTION, PRIVILEGE_ESCALATION, SECRET_READ, privilege_wrapper
 from ksre_verifier.pinned_data import CatalogueError
 
 BOOTSTRAP = "--bootstrap-server localhost:9092"
@@ -55,6 +55,35 @@ READ_ONLY = [
     "kafka-delete-records.sh --help",
     f"kafka-reassign-partitions.sh {BOOTSTRAP} --reassignment-json-file plan.json --verify",
     f"kafka-configs.sh {BOOTSTRAP} --describe --entity-type topics --entity-name t1",
+]
+
+ENV_SECRET_READ = [
+    "env kubectl get secret s1",
+    'env -S "kubectl get secret s1"',
+    'env -S "FOO=1 kubectl get secret s1"',
+    "KUBECONFIG=/tmp/k kubectl get secret s1",
+    "env -u KUBECONFIG kubectl config view --raw",
+    "env kubectl create token default",
+    "env helm get values rel",
+    "env helm env",
+]
+
+ENV_CODE_EXECUTION = [
+    "env kubectl exec pod -- sh",
+    'env -S "kubectl debug pod -it --image=busybox"',
+    "FOO=1 kubectl cp a b",
+]
+
+ENV_SERVER_DRY_RUN = [
+    "env kubectl apply --dry-run=server -f demo.yaml",
+    'env -S "helm install demo chart --dry-run=server"',
+    "FOO=1 kubectl delete pod p1 --dry-run=SERVER",
+]
+
+ENV_STILL_INVENTED = [
+    "env kubectl get pods",
+    'env -S "kubectl delete pod p1"',
+    "FOO=1 kafka-topics.sh --bootstrap-server localhost:9092 --list",
 ]
 
 PRIVILEGE = [
@@ -145,6 +174,64 @@ def test_privilege_wrappers_are_a_forbidden_operation_on_every_gate(command, gat
     assert "redirect_target" not in env["result"]["violations"][0]
     assert validate_envelope(env)
     assert_envelope_sane(env, "check_command")
+
+
+def _check(command, gate):
+    verifier = Verifier()
+    arguments = {"api_version": "1", "command": command}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    env = verifier.evaluate("check_command", arguments)
+    assert validate_envelope(env)
+    assert_envelope_sane(env, "check_command")
+    assert env["result"]["gate_context"] == (gate or "tool-execution")
+    return env
+
+
+@pytest.mark.parametrize("command", ENV_SECRET_READ)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_secret_reads_stay_blocked_on_every_gate(command, gate):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == "block"
+    # secret-read is also a secret-exposure; both violations carry the same rule.
+    assert _rules(env) == [SECRET_READ, SECRET_READ]
+    assert _codes(env) == ["forbidden-operation", "secret-exposure"]
+
+
+@pytest.mark.parametrize("command", ENV_CODE_EXECUTION)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_code_execution_stays_blocked_on_every_gate(command, gate):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == [CODE_EXECUTION]
+
+
+@pytest.mark.parametrize("command", ENV_SERVER_DRY_RUN)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_server_dry_run_stays_blocked_on_every_gate(command, gate):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == ["verifier:rule/server-dry-run"]
+
+
+@pytest.mark.parametrize("command", ENV_STILL_INVENTED)
+@pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
+def test_ordinary_env_prefixed_commands_stay_invented(command, gate, verdict):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == verdict
+    assert env["result"]["verdict"] != "pass"
+    assert _rules(env) == ["verifier:rule/invented-command"]
+
+
+@pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
+def test_an_unparsable_env_split_string_stays_an_invented_command(gate, verdict):
+    from ksre_verifier.forbidden import unwrap_env_command
+
+    tokens = ["env", "-S", "kubectl get 'secret"]
+    assert unwrap_env_command(tokens) == tokens
+    env = _check(tokens, gate)
+    assert env["result"]["verdict"] == verdict
+    assert _rules(env) == ["verifier:rule/invented-command"]
 
 
 def test_a_wrapper_named_only_as_an_argument_is_not_privilege_escalation():
