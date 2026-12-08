@@ -129,6 +129,92 @@ def privilege_wrapper(tokens: list[str]) -> str | None:
     return None
 
 
+def _split_env_command(text: str) -> list[str] | None:
+    """Tokens of an ``env -S`` command string, without leading ``KEY=VAL`` assignments.
+
+    ``None`` means ``shlex`` could not parse ``text``. The caller keeps the original tokens.
+    """
+    try:
+        parts = shlex.split(text, posix=True)
+    except ValueError:
+        return None
+    index = 0
+    while index < len(parts) and _ASSIGNMENT.match(parts[index]):
+        index += 1
+    return parts[index:]
+
+
+def _unwrap_env_option(tokens: list[str], index: int) -> tuple[str, int, list[str]] | None:
+    """Skip one ``env`` option, using the same consumption rules as ``privilege_wrapper``.
+
+    ``("split", end, command)`` replaces the option with the parsed ``-S`` command. ``end`` is the
+    index of the first token after the option, which the caller keeps. ``None`` means the split
+    string could not be parsed.
+    """
+    token = tokens[index]
+    if token == "-":
+        return ("skip", index + 1, [])
+    name, separator, attached = token.partition("=")
+    if name in _ENV_IGNORE:
+        return ("skip", index + 1, [])
+    if token.startswith("-S") and token not in ("-S",) and not token.startswith("-S="):
+        command = _split_env_command(token[2:])
+        if command is None:
+            return None
+        return ("split", index + 1, command)
+    if name in _ENV_SPLIT:
+        if separator:
+            command = _split_env_command(attached)
+            if command is None:
+                return None
+            return ("split", index + 1, command)
+        if index + 1 < len(tokens):
+            command = _split_env_command(tokens[index + 1])
+            if command is None:
+                return None
+            return ("split", index + 2, command)
+        return ("skip", index + 1, [])
+    if name in _ENV_VALUE_FLAGS and not separator and index + 1 < len(tokens):
+        following = command_basename(tokens[index + 1])
+        if following in _PRIVILEGE_WRAPPERS:
+            return ("skip", index + 1, [])
+        if not _ASSIGNMENT.match(tokens[index + 1]) and not tokens[index + 1].startswith("-"):
+            return ("skip", index + 2, [])
+    return ("skip", index + 1, [])
+
+
+def unwrap_env_command(tokens: list[str]) -> list[str]:
+    """The command after leading ``KEY=VAL`` assignments and one ``env`` launcher.
+
+    Option consumption matches ``privilege_wrapper``: ``-``, ``-i`` / ``--ignore-environment``,
+    value flags, and one ``-S`` / ``--split-string``. Assignments between those options and the
+    inner command are dropped. A split string is parsed with ``shlex``; an unparsable string
+    returns ``tokens`` unchanged. This does not look for a privilege wrapper.
+    """
+    index = 0
+    seen_env = False
+    while index < len(tokens):
+        token = tokens[index]
+        if _ASSIGNMENT.match(token):
+            index += 1
+            continue
+        base = command_basename(token)
+        if base == _ENV_COMMAND and not seen_env:
+            seen_env = True
+            index += 1
+            continue
+        if seen_env and (token == "-" or (len(token) > 1 and token.startswith("-"))):
+            expanded = _unwrap_env_option(tokens, index)
+            if expanded is None:
+                return tokens
+            kind, index, command = expanded
+            if kind == "split":
+                return command + tokens[index:]
+            continue
+        break
+    return tokens[index:]
+
+
 def check(arguments: dict[str, Any]) -> str | None:
     """Return the forbidden-operation rule id matched by a ``check_action`` request, else ``None``."""
     action = arguments.get("action")

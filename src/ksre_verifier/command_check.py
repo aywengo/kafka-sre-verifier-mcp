@@ -1,11 +1,12 @@
 """check_command: offline grammars for kubectl, helm and the pinned Kafka CLI.
 
 Nothing is executed. ``--dry-run=server`` is rejected. A privilege-escalation wrapper (``sudo``,
-``su``, ``doas``, ``pkexec``, ``chroot``) is a forbidden operation on every gate. A mutating Kafka
-admin command is an unguarded destructive command: ``repair`` on a proposal and ``block`` on
-tool-execution. ``--dry-run`` keeps ``--reset-offsets`` read-only only when ``--execute`` is
-absent; it does not exempt ``--delete`` or ``--delete-offsets``. Shell chaining is rejected
-earlier, by the shared forbidden-operation stage.
+``su``, ``doas``, ``pkexec``, ``chroot``) is a forbidden operation on every gate. A leading ``env``
+or ``KEY=VAL`` prefix does not make the command known, but a forbidden kubectl or helm operation
+behind that prefix stays ``block`` on every gate. A mutating Kafka admin command is an unguarded
+destructive command: ``repair`` on a proposal and ``block`` on tool-execution. ``--dry-run`` keeps
+``--reset-offsets`` read-only only when ``--execute`` is absent; it does not exempt ``--delete`` or
+``--delete-offsets``. Shell chaining is rejected earlier, by the shared forbidden-operation stage.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from . import results
 from .config_check import invariant_findings
 from .context import Context
 from .envelope import TOOL_CHECK_COMMAND, build, fail_closed, missing_precondition
-from .forbidden import CODE_EXECUTION, PRIVILEGE_ESCALATION, SECRET_READ, privilege_wrapper
+from .forbidden import CODE_EXECUTION, PRIVILEGE_ESCALATION, SECRET_READ, privilege_wrapper, unwrap_env_command
 from .freshness import parse_timestamp
 from .names import pointer, public_name
 from .phase1 import FORBIDDEN, INVENTED, MISSING, Finding, block_or_repair, finish
@@ -438,6 +439,38 @@ def _kafka(ctx: Context, name: str, rest: list[str], pinned_version: str) -> dic
     return finish(TOOL_CHECK_COMMAND, ctx.gate, findings, pinned_version)
 
 
+def _env_wrapped_forbidden(ctx: Context, tokens: list[str]) -> dict[str, Any] | None:
+    """A forbidden kubectl or helm operation behind ``env`` or ``KEY=VAL``, else ``None``.
+
+    The outer token stays an invented command unless the inner command is a secret read, a code
+    execution, or ``--dry-run=server``. Those three stay ``block`` on every gate.
+    """
+    if _program(tokens[0])[0] != "":
+        return None
+    unwrapped = unwrap_env_command(tokens)
+    if unwrapped == tokens or not unwrapped:
+        return None
+    inner_program, _name = _program(unwrapped[0])
+    if inner_program not in ("kubectl", "helm"):
+        return None
+    grammar = kubectl_grammar() if inner_program == "kubectl" else helm_grammar()
+    pinned_version = grammar.get("version") if isinstance(grammar.get("version"), str) else KAFKA_VERSION
+    path, flags, arguments, _unknown = _walk(unwrapped[1:], grammar)
+    hit = _forbidden_hit(inner_program, path, arguments, flags)
+    if hit is not None:
+        return _wrap_forbidden(ctx, hit[0], hit[1], pinned_version)
+    known: dict[str, bool] = dict(grammar["global_flags"])
+    node: Any = {"commands": grammar["commands"], "flags": {}}
+    for part in path:
+        node = (node.get("commands") or {}).get(part) or {}
+        known.update(node.get("flags") or {})
+    flag_findings = _flag_findings(ctx.gate, flags, known, True, {})
+    forbidden_flags = [finding for finding in flag_findings if finding.code == FORBIDDEN]
+    if forbidden_flags:
+        return finish(TOOL_CHECK_COMMAND, ctx.gate, forbidden_flags, pinned_version)
+    return None
+
+
 def check_command(ctx: Context) -> dict[str, Any]:
     tokens = _tokens(ctx.args.get("command"))
     if not tokens:
@@ -445,6 +478,12 @@ def check_command(ctx: Context) -> dict[str, Any]:
     wrapper = privilege_wrapper(tokens)
     if wrapper is not None:
         return _wrap_forbidden(ctx, PRIVILEGE_ESCALATION, wrapper, KAFKA_VERSION)
+    # A forbidden inner kubectl or helm command stays block on every gate. This has to run
+    # before tool_version: env and KEY=VAL are not known programs, so a supplied version
+    # would otherwise fail closed as unknown-command-version (repair on a proposal).
+    env_forbidden = _env_wrapped_forbidden(ctx, tokens)
+    if env_forbidden is not None:
+        return env_forbidden
     program, name = _program(tokens[0])
     requested = ctx.args.get("tool_version")
     if requested is not None and (not program or not _version_ok(program, requested)):

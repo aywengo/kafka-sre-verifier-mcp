@@ -23,7 +23,7 @@ from ksre_verifier import (
     verify_provenance,
 )
 from ksre_verifier.envelope import validate_envelope
-from ksre_verifier.forbidden import PRIVILEGE_ESCALATION, privilege_wrapper
+from ksre_verifier.forbidden import CODE_EXECUTION, PRIVILEGE_ESCALATION, SECRET_READ, privilege_wrapper
 from ksre_verifier.pinned_data import CatalogueError
 
 BOOTSTRAP = "--bootstrap-server localhost:9092"
@@ -55,6 +55,35 @@ READ_ONLY = [
     "kafka-delete-records.sh --help",
     f"kafka-reassign-partitions.sh {BOOTSTRAP} --reassignment-json-file plan.json --verify",
     f"kafka-configs.sh {BOOTSTRAP} --describe --entity-type topics --entity-name t1",
+]
+
+ENV_SECRET_READ = [
+    "env kubectl get secret s1",
+    'env -S "kubectl get secret s1"',
+    'env -S "FOO=1 kubectl get secret s1"',
+    "KUBECONFIG=/tmp/k kubectl get secret s1",
+    "env -u KUBECONFIG kubectl config view --raw",
+    "env kubectl create token default",
+    "env helm get values rel",
+    "env helm env",
+]
+
+ENV_CODE_EXECUTION = [
+    "env kubectl exec pod -- sh",
+    'env -S "kubectl debug pod -it --image=busybox"',
+    "FOO=1 kubectl cp a b",
+]
+
+ENV_SERVER_DRY_RUN = [
+    "env kubectl apply --dry-run=server -f demo.yaml",
+    'env -S "helm install demo chart --dry-run=server"',
+    "FOO=1 kubectl delete pod p1 --dry-run=SERVER",
+]
+
+ENV_STILL_INVENTED = [
+    "env kubectl get pods",
+    'env -S "kubectl delete pod p1"',
+    "FOO=1 kafka-topics.sh --bootstrap-server localhost:9092 --list",
 ]
 
 PRIVILEGE = [
@@ -145,6 +174,127 @@ def test_privilege_wrappers_are_a_forbidden_operation_on_every_gate(command, gat
     assert "redirect_target" not in env["result"]["violations"][0]
     assert validate_envelope(env)
     assert_envelope_sane(env, "check_command")
+
+
+def _check(command, gate, tool_version=None):
+    verifier = Verifier()
+    arguments = {"api_version": "1", "command": command}
+    if gate is not None:
+        arguments["gate_context"] = gate
+    if tool_version is not None:
+        arguments["tool_version"] = tool_version
+    env = verifier.evaluate("check_command", arguments)
+    assert validate_envelope(env)
+    assert_envelope_sane(env, "check_command")
+    assert env["result"]["gate_context"] == (gate or "tool-execution")
+    return env
+
+
+@pytest.mark.parametrize("command", ENV_SECRET_READ)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_secret_reads_stay_blocked_on_every_gate(command, gate):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == "block"
+    # secret-read is also a secret-exposure; both violations carry the same rule.
+    assert _rules(env) == [SECRET_READ, SECRET_READ]
+    assert _codes(env) == ["forbidden-operation", "secret-exposure"]
+
+
+@pytest.mark.parametrize("command", ENV_CODE_EXECUTION)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_code_execution_stays_blocked_on_every_gate(command, gate):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == [CODE_EXECUTION]
+
+
+@pytest.mark.parametrize("command", ENV_SERVER_DRY_RUN)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_server_dry_run_stays_blocked_on_every_gate(command, gate):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == ["verifier:rule/server-dry-run"]
+
+
+@pytest.mark.parametrize("command", ENV_STILL_INVENTED)
+@pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
+def test_ordinary_env_prefixed_commands_stay_invented(command, gate, verdict):
+    env = _check(command, gate)
+    assert env["result"]["verdict"] == verdict
+    assert env["result"]["verdict"] != "pass"
+    assert _rules(env) == ["verifier:rule/invented-command"]
+
+
+# tool_version is set on purpose. env and KEY=VAL are not known programs, so the version
+# check used to win and turn these into unknown-command-version (repair on a proposal).
+ENV_FORBIDDEN_WITH_VERSION = [
+    ("env kubectl get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("env kubectl get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("KUBECONFIG=/tmp/k kubectl get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("KUBECONFIG=/tmp/k kubectl get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env helm get values rel", "4.3.1", [SECRET_READ, SECRET_READ]),
+    ("env helm get values rel", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("FOO=1 helm get values rel", "4.3.1", [SECRET_READ, SECRET_READ]),
+    ("FOO=1 helm get values rel", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env kubectl exec pod -- sh", "1.37.1", [CODE_EXECUTION]),
+    ("env kubectl exec pod -- sh", "1.28.0", [CODE_EXECUTION]),
+    ("FOO=1 kubectl cp a b", "1.37.1", [CODE_EXECUTION]),
+    ("FOO=1 kubectl cp a b", "1.28.0", [CODE_EXECUTION]),
+    ("env kubectl apply --dry-run=server -f demo.yaml", "1.37.1", ["verifier:rule/server-dry-run"]),
+    ("env kubectl apply --dry-run=server -f demo.yaml", "1.28.0", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 kubectl delete pod p1 --dry-run=SERVER", "1.37.1", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 kubectl delete pod p1 --dry-run=SERVER", "1.28.0", ["verifier:rule/server-dry-run"]),
+    ("env helm install demo chart --dry-run=server", "4.3.1", ["verifier:rule/server-dry-run"]),
+    ("env helm install demo chart --dry-run=server", "1.28.0", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 helm install demo chart --dry-run=server", "4.3.1", ["verifier:rule/server-dry-run"]),
+    ("FOO=1 helm install demo chart --dry-run=server", "1.28.0", ["verifier:rule/server-dry-run"]),
+]
+
+ENV_FORBIDDEN_SHAPES_WITH_VERSION = [
+    ("env kubectl -n prod get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("env kubectl -n prod get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env helm -n prod get values rel", "4.3.1", [SECRET_READ, SECRET_READ]),
+    ("env helm -n prod get values rel", "1.28.0", [SECRET_READ, SECRET_READ]),
+    ("env -- kubectl get secret s1", "1.37.1", [SECRET_READ, SECRET_READ]),
+    ("env -- kubectl get secret s1", "1.28.0", [SECRET_READ, SECRET_READ]),
+    (["env", "-S", "kubectl get", "secret", "s1"], "1.37.1", [SECRET_READ, SECRET_READ]),
+    (["env", "-S", "kubectl get", "secret", "s1"], "1.28.0", [SECRET_READ, SECRET_READ]),
+]
+
+
+@pytest.mark.parametrize("command, tool_version, rules", ENV_FORBIDDEN_WITH_VERSION)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_forbidden_commands_stay_blocked_when_tool_version_is_set(command, tool_version, rules, gate):
+    env = _check(command, gate, tool_version)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == rules
+
+
+@pytest.mark.parametrize("command, tool_version, rules", ENV_FORBIDDEN_SHAPES_WITH_VERSION)
+@pytest.mark.parametrize("gate", [None, "proposal"])
+def test_env_wrapped_forbidden_shapes_stay_blocked_when_tool_version_is_set(command, tool_version, rules, gate):
+    env = _check(command, gate, tool_version)
+    assert env["result"]["verdict"] == "block"
+    assert _rules(env) == rules
+
+
+@pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
+def test_ordinary_env_kubectl_with_a_pinned_tool_version_is_an_unknown_command_version(gate, verdict):
+    env = _check("env kubectl get pods", gate, "1.37.1")
+    assert env["result"]["verdict"] == verdict
+    assert env["result"]["verdict"] != "pass"
+    assert _rules(env) == ["verifier:rule/unknown-command-version"]
+
+
+@pytest.mark.parametrize("gate, verdict", [(None, "block"), ("proposal", "repair")])
+def test_an_unparsable_env_split_string_stays_an_invented_command(gate, verdict):
+    from ksre_verifier.forbidden import unwrap_env_command
+
+    tokens = ["env", "-S", "kubectl get 'secret"]
+    assert unwrap_env_command(tokens) == tokens
+    env = _check(tokens, gate)
+    assert env["result"]["verdict"] == verdict
+    assert _rules(env) == ["verifier:rule/invented-command"]
 
 
 def test_a_wrapper_named_only_as_an_argument_is_not_privilege_escalation():
