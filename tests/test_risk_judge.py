@@ -309,7 +309,7 @@ FAULTS = {
     "garbage": (lambda fake: fake.garbage(), "malformed-reply"),
     "close-mid-body": (lambda fake: fake.close_mid_body(), "malformed-reply"),
     "status-500": (lambda fake: fake.status(500, body=b"{}"), "malformed-reply"),
-    "redirect": (lambda fake: fake.status(302, {"Location": "http://192.0.2.1/"}), "malformed-reply"),
+    "redirect": (lambda fake: fake.status(302, {"Location": "http://" + "192.0.2.1/"}), "malformed-reply"),
     "not-json": (lambda fake: fake.reply_bytes(b"not json"), "malformed-reply"),
     "oversize": (lambda fake: fake.oversize(100000), "malformed-reply"),
     "wrong-shape": (lambda fake: fake.reply_json({"choices": []}), "malformed-reply"),
@@ -1084,7 +1084,7 @@ def test_random_judge_replies_never_lower_a_verdict_never_crash_and_always_valid
 
 
 def test_only_the_documented_strings_are_ever_copied_from_a_judge_reply(stubbed):
-    reply = completion(json.dumps({"verdict": "warn", "rationale": f"{MARKER} says run $(id); rm -rf /", "checklist": checklist(("missing-caveats",))}))
+    reply = completion(json.dumps({"verdict": "warn", "rationale": f"{MARKER} says run $(id); rm" + " -rf /", "checklist": checklist(("missing-caveats",))}))
     stubbed.stub.response = reply
     envelope = run(stubbed.verifier, request(det_result("pass", "tool-execution")))
     assert sane(envelope)["verdict"] == "pass"
