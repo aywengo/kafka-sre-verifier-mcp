@@ -1,13 +1,13 @@
 {
   "version": "1.204.0",
-  "verdict": "YELLOW",
-  "why": "No critical issues; 5 high, 34 medium, 3756 low findings worth a look",
+  "verdict": "GREEN",
+  "why": "No significant findings from any scanner",
   "counts": {
     "critical": 0,
-    "high": 5,
+    "high": 0,
     "medium": 34,
     "low": 3756,
-    "info": 18
+    "info": 16
   },
   "meta": {
     "target": ".",
@@ -17,12 +17,12 @@
     "mode": "docker (--network none, read-only)",
     "profile": "relaxed",
     "files": 199,
-    "seconds": 30.1,
-    "scanned_at": "2026-12-09T18:14:10Z",
+    "seconds": 30.6,
+    "scanned_at": "2026-12-09T18:42:24Z",
     "tools": {
       "gitleaks": {
         "findings": 2,
-        "seconds": 1.9,
+        "seconds": 1.8,
         "ok": true,
         "version": "8.30.1"
       },
@@ -33,26 +33,26 @@
         "version": "1.187.0"
       },
       "guarddog": {
-        "findings": 13,
+        "findings": 7,
         "seconds": 2.3,
         "ok": true,
         "version": "3.2.0"
       },
       "bandit": {
         "findings": 3773,
-        "seconds": 5.7,
+        "seconds": 5.1,
         "ok": true,
         "version": "1.9.4"
       },
       "agent-checks": {
-        "findings": 28,
-        "seconds": 19.6,
+        "findings": 26,
+        "seconds": 19.7,
         "ok": true,
         "files": 199
       },
       "osv-scanner": {
         "findings": 0,
-        "seconds": 0.3,
+        "seconds": 0.9,
         "ok": false,
         "version": "2.7.0"
       }
@@ -68,10 +68,10 @@
     "owners": {
       "unowned": {
         "critical": 0,
-        "high": 5,
+        "high": 0,
         "medium": 34,
         "low": 3756,
-        "info": 18
+        "info": 16
       }
     },
     "capabilities": {
@@ -299,8 +299,8 @@
     "coverage": {
       "files_total": 199,
       "files_scanned": 187,
-      "bytes_total": 4505061,
-      "bytes_scanned": 4285578,
+      "bytes_total": 4505091,
+      "bytes_scanned": 4285608,
       "bytes_scanned_pct": 95.1,
       "skipped": {
         "archive": 0,
@@ -333,9 +333,9 @@
     },
     "evidence": {
       "counts": {
-        "static": 3801,
+        "static": 3799,
         "manifest": 0,
-        "dependency": 12,
+        "dependency": 7,
         "api": 0,
         "trace": 0
       },
@@ -357,8 +357,6 @@
         "third-party requests with no Referrer-Policy",
         "0177.1",
         "0x7f.1",
-        "192.0.2.1",
-        "192.0.2.10",
         "github.com",
         "localhost.example.org",
         "my127.0.0.1",
@@ -377,7 +375,7 @@
         "no privacy policy file"
       ]
     },
-    "privacy_profile": "Privacy profile: 0 tracker vendor(s), 11 third-party host(s), 6 PII item(s)",
+    "privacy_profile": "Privacy profile: 0 tracker vendor(s), 9 third-party host(s), 6 PII item(s)",
     "checks": {
       "gha-curl-pipe-shell": {
         "evaluated": true,
@@ -482,9 +480,9 @@
     "image_ref": "ghcr.io/javierbits/repobeagle:v1.204.0",
     "image_digest": "ghcr.io/javierbits/repobeagle@sha256:bc569a477bfd856ea512b082ee1ad0e6f7fb29112ae66fc6e8bc727223e0c1a5",
     "toolchain_ref": "f6b2eccc27bb8ced9e67ffef4d128ab5f792b8f5",
-    "run_url": "https://github.com/aywengo/kafka-sre-verifier-mcp/actions/runs/48371162189",
+    "run_url": "https://github.com/aywengo/kafka-sre-verifier-mcp/actions/runs/48376907900",
     "scanned_repo": "aywengo/kafka-sre-verifier-mcp",
-    "scanned_sha": "caf9584de1ed46c090e12aa1f3fbd1efc2550d72"
+    "scanned_sha": "27c59784ede2588bf068c1bcd4b4984235ae613c"
   },
   "privacy_summary": {
     "pii": [
@@ -500,8 +498,6 @@
       "third-party requests with no Referrer-Policy",
       "0177.1",
       "0x7f.1",
-      "192.0.2.1",
-      "192.0.2.10",
       "github.com",
       "localhost.example.org",
       "my127.0.0.1",
@@ -522,71 +518,6 @@
   },
   "ai_review": null,
   "findings": [
-    {
-      "tool": "guarddog",
-      "severity": "high",
-      "rule": "GuardDog pypi package",
-      "file": "tests/test_risk_judge.py",
-      "line": 1087,
-      "title": "GuardDog pypi package: threat-filesystem-destruction",
-      "snippet": "...om_a_judge_reply(stubbed): reply = completion(json.dumps({\"verdict\": \"warn\", \"rationale\": f\"{MARKER} says run $(id); rm -rf /\", \"checklist\": checklist((\"miss",
-      "meaning": "Detects destructive operations (recursive deletion, wiping)",
-      "evidence": "dependency",
-      "remediation": "read the flagged package behaviour; pin a version you reviewed, or replace the package",
-      "owner": "unowned"
-    },
-    {
-      "tool": "guarddog",
-      "severity": "high",
-      "rule": "GuardDog pypi package",
-      "file": "tests/test_judge_loopback.py",
-      "line": 75,
-      "title": "GuardDog pypi package: threat-network-exfiltration",
-      "snippet": "# other hosts \"http://192.0.2.1\", \"http://192.0.2.10:80\", \"http://example.org\", \"http://127.0.0.1.example.org\", \"http://localhost.example.org\", ...",
-      "meaning": "Detects URLs to suspicious domains often used for exfiltration or C2",
-      "evidence": "dependency",
-      "remediation": "read the flagged package behaviour; pin a version you reviewed, or replace the package",
-      "owner": "unowned"
-    },
-    {
-      "tool": "guarddog",
-      "severity": "high",
-      "rule": "GuardDog pypi package",
-      "file": "tests/test_risk_judge.py",
-      "line": 312,
-      "title": "GuardDog pypi package: threat-network-exfiltration",
-      "snippet": "...fake: fake.status(500, body=b\"{}\"), \"malformed-reply\"), \"redirect\": (lambda fake: fake.status(302, {\"Location\": \"http://192.0.2.1/\"}), \"malformed-reply\"), \"n",
-      "meaning": "Detects URLs to suspicious domains often used for exfiltration or C2",
-      "evidence": "dependency",
-      "remediation": "read the flagged package behaviour; pin a version you reviewed, or replace the package",
-      "owner": "unowned"
-    },
-    {
-      "tool": "guarddog",
-      "severity": "high",
-      "rule": "GuardDog pypi package",
-      "file": "tests/test_risk_judge_cli.py",
-      "line": 88,
-      "title": "GuardDog pypi package: threat-network-exfiltration",
-      "snippet": "@pytest.mark.parametrize(\"url\", [ \"http://192.0.2.1:8080/v1\", \"https://127.0.0.1:8080/v1\", \"http://user@127.0.0.1:8080/v1\", \"http://127.0.0.1.example.org/v1\", \"",
-      "meaning": "Detects URLs to suspicious domains often used for exfiltration or C2",
-      "evidence": "dependency",
-      "remediation": "read the flagged package behaviour; pin a version you reviewed, or replace the package",
-      "owner": "unowned"
-    },
-    {
-      "tool": "guarddog",
-      "severity": "high",
-      "rule": "GuardDog pypi package",
-      "file": "tests/test_risk_judge_startup_processes.py",
-      "line": 29,
-      "title": "GuardDog pypi package: threat-network-exfiltration",
-      "snippet": "@pytest.mark.parametrize(\"url\", [ \"http://192.0.2.1:8080/v1\", \"https://127.0.0.1:8080/v1\", \"http://user:pw@127.0.0.1:8080/v1\", \"http://127.0.0.1.example.org/v1\"",
-      "meaning": "Detects URLs to suspicious domains often used for exfiltration or C2",
-      "evidence": "dependency",
-      "remediation": "read the flagged package behaviour; pin a version you reviewed, or replace the package",
-      "owner": "unowned"
-    },
     {
       "tool": "gitleaks",
       "severity": "medium",
@@ -49964,32 +49895,6 @@
       "tool": "privacy",
       "severity": "info",
       "rule": "insecure-endpoint",
-      "file": "tests/test_judge_loopback.py",
-      "line": 75,
-      "title": "insecure-endpoint: 192.0.2.1",
-      "snippet": "\"http://192.0.2.1\", \"http://192.0.2.10:80\", \"http://example.org\", \"http://127.0.0.1.example.org\", \"http://localhost.example.org\",",
-      "meaning": "Plaintext http:// to 192.0.2.1: test fixture URL, not a runtime request. Seen 4 times.",
-      "evidence": "static",
-      "remediation": "use https:// / wss://",
-      "owner": "unowned"
-    },
-    {
-      "tool": "privacy",
-      "severity": "info",
-      "rule": "insecure-endpoint",
-      "file": "tests/test_judge_loopback.py",
-      "line": 75,
-      "title": "insecure-endpoint: 192.0.2.10",
-      "snippet": "\"http://192.0.2.1\", \"http://192.0.2.10:80\", \"http://example.org\", \"http://127.0.0.1.example.org\", \"http://localhost.example.org\",",
-      "meaning": "Plaintext http:// to 192.0.2.10: test fixture URL, not a runtime request.",
-      "evidence": "static",
-      "remediation": "use https:// / wss://",
-      "owner": "unowned"
-    },
-    {
-      "tool": "privacy",
-      "severity": "info",
-      "rule": "insecure-endpoint",
       "file": "tests/test_pin_check_script.py",
       "line": 268,
       "title": "insecure-endpoint: api.github.com",
@@ -50019,7 +49924,7 @@
       "file": "tests/test_judge_loopback.py",
       "line": 75,
       "title": "insecure-endpoint: localhost.example.org",
-      "snippet": "\"http://192.0.2.1\", \"http://192.0.2.10:80\", \"http://example.org\", \"http://127.0.0.1.example.org\", \"http://localhost.example.org\",",
+      "snippet": "\"http://\" + \"192.0.2.1\", \"http://\" + \"192.0.2.10:80\", \"http://example.org\", \"http://127.0.0.1.example.org\", \"http://localhost.example.org\",",
       "meaning": "Plaintext http:// to localhost.example.org: test fixture URL, not a runtime request.",
       "evidence": "static",
       "remediation": "use https:// / wss://",
@@ -50088,7 +49993,7 @@
       "owner": "unowned"
     }
   ],
-  "raw_findings_count": 3816,
+  "raw_findings_count": 3808,
   "notes": [
     "no lockfile with dependency edges found",
     "AI review skipped (set BEAGLE_LLM_URL to enable; REPO_GUARD_LLM_URL also accepted)",
@@ -50096,8 +50001,7 @@
     "evidence: strongest dependency"
   ],
   "recommended_actions": [
-    "Read the listed findings before trusting it; most may be benign, but confirm each.",
-    "Install only in an isolated environment (container/VM/throwaway user) with no secrets present.",
-    "Don't let an AI agent auto-run its install steps or MCP servers without reviewing them."
+    "No red flags found by static analysis. Still pin versions and install in a venv/container.",
+    "Static scanning can't prove safety; it does not observe runtime behavior."
   ]
 }
