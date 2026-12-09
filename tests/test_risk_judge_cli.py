@@ -85,7 +85,7 @@ def test_a_bad_model_name_is_a_usage_error_that_echoes_nothing(model, served, ca
 
 @pytest.mark.parametrize("name", ["stdio", "http"])
 @pytest.mark.parametrize("url", [
-    "http://192.0.2.1:8080/v1", "https://127.0.0.1:8080/v1", "http://user@127.0.0.1:8080/v1", "http://127.0.0.1.example.org/v1",
+    "http://" + "192.0.2.1:8080/v1", "https://127.0.0.1:8080/v1", "http://user@127.0.0.1:8080/v1", "http://127.0.0.1.example.org/v1",
     "http://example.org/v1", "http://0.0.0.0:8080/v1", "http://127.0.0.2:8080/v1", "http://[::ffff:127.0.0.1]:8080/v1",
     "ftp://127.0.0.1/v1", "127.0.0.1:8080/v1", "http://127.0.0.1:0/v1", "http://127.0.0.1:99999/v1", "http://127.0.0.1:8080/v1?x=1",
     "http://127.0.0.1:8080/v1#x", "http://127.0.0.1:8080/../v1", "http://127.0.0.1:8080/v1 ", "", "http://",

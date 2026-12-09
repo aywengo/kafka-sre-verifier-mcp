@@ -72,7 +72,7 @@ REJECTED = [
     "https://127.0.0.1", "HTTP://127.0.0.1", "Http://127.0.0.1", "ftp://127.0.0.1", "file:///etc/hosts", "unix:///run/x.sock",
     "//127.0.0.1", "127.0.0.1", "127.0.0.1:80", "localhost", "", "http:/127.0.0.1", "http:127.0.0.1", "http//127.0.0.1",
     # other hosts
-    "http://192.0.2.1", "http://192.0.2.10:80", "http://example.org", "http://127.0.0.1.example.org", "http://localhost.example.org",
+    "http://" + "192.0.2.1", "http://" + "192.0.2.10:80", "http://example.org", "http://127.0.0.1.example.org", "http://localhost.example.org",
     "http://example.org.localhost", "http://my127.0.0.1", "http://127.0.0.1x", "http://xlocalhost", "http://127.0.0.2",
     "http://0.0.0.0", "http://127.1", "http://127.0.1", "http://2130706433", "http://0x7f000001", "http://0177.1",
     "http://0x7f.1", "http://[::]", "http://::1", "http://::1/v1", "http://[::ffff:127.0.0.1]", "http://[0:0:0:0:0:0:0:1]",

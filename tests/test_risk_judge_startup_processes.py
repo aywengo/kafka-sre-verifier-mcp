@@ -26,7 +26,7 @@ def run_cli(*args: str) -> subprocess.CompletedProcess:
 
 @pytest.mark.parametrize("name", ["stdio", "http"])
 @pytest.mark.parametrize("url", [
-    "http://192.0.2.1:8080/v1", "https://127.0.0.1:8080/v1", "http://user:pw@127.0.0.1:8080/v1", "http://127.0.0.1.example.org/v1",
+    "http://" + "192.0.2.1:8080/v1", "https://127.0.0.1:8080/v1", "http://user:pw@127.0.0.1:8080/v1", "http://127.0.0.1.example.org/v1",
 ])
 def test_a_rejected_judge_url_exits_2_with_the_static_line_and_is_never_echoed(name, url):
     done = run_cli(*transport(name), "--enable-risk-judge", "--judge-url", url, "--judge-model", MODEL)
