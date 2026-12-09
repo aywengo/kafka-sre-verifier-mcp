@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "label": "repobeagle",
+  "message": "YELLOW",
+  "color": "yellow",
+  "link": "https://github.com/aywengo/kafka-sre-verifier-mcp/actions/runs/48371162189",
+  "privacy": {
+    "pii": 6,
+    "network": 12,
+    "retention": 1,
+    "uploads": 2,
+    "transparency": 1
+  }
+}
