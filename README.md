@@ -1,5 +1,7 @@
 # kafka-sre-verifier-mcp
 
+![RepoBeagle](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/aywengo/kafka-sre-verifier-mcp/repobeagle/badge.json)
+
 Stateless **Model Context Protocol (MCP) + loopback HTTP** verification service for Kafka / Strimzi / Kubernetes / GitOps SRE AI agents.
 
 ## Why this repository exists

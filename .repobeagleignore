@@ -1,0 +1,2 @@
+Hardcoded secret  # kubernetes-openapi.json is a vendored Kubernetes API spec, not a live credential.  @2027-03-09
+Bidirectional control characters  # Bidirectional characters in test_judge_loopback.py, test_metrics.py, and test_kb_secrets.py are deliberate hostile-input test cases.  @2027-03-09
