@@ -20,7 +20,7 @@ from ops_support import MARKER, InProcessServer, parse_exposition
 
 JSON = {"Content-Type": "application/json"}
 LONG = "x" * 4000
-HOSTILE_TEXT = [MARKER, f'"{MARKER}"', f"a\n{MARKER}\nb", "\\", LONG, "", "ksre:violation-category/" + MARKER, "verifier:rule/" + MARKER, "{}", "‮"]
+HOSTILE_TEXT = [MARKER, f'"{MARKER}"', f"a\n{MARKER}\nb", "\\", LONG, "", "ksre:violation-category/" + MARKER, "verifier:rule/" + MARKER, "{}", "\u202e"]
 ALLOWED = {
     "tool": m.TOOL_VALUES | {m.OTHER},
     "gate": m.GATE_VALUES | {m.OTHER},
@@ -94,7 +94,7 @@ def test_hostile_pass_through_results_become_other(text):
     registry.record_verification(hostile_envelope(text), 0.01)
     rendered = registry.render()
     samples = check_exposition(rendered)
-    assert MARKER not in rendered and LONG not in rendered and "‮" not in rendered
+    assert MARKER not in rendered and LONG not in rendered and "\u202e" not in rendered
     assert {"tool": "evaluate_risk", "gate": "other", "verdict": "other"} in [labels for name, labels, _ in samples if name == "ksre_verifier_verifications_total"]
     assert [value for name, labels, value in samples if name == "ksre_verifier_violations_total" and labels["code"] == "other"] == [3.0]
     assert [value for name, labels, value in samples if name == "ksre_verifier_failures_total" and labels["failure_mode"] == "other"] == [1.0]

@@ -86,7 +86,7 @@ REJECTED = [
     "http://127.0.0.1/v 1", "http://127. 0.0.1", "http://127.0.0.1/v1\r\nHost: example.org", "http://127.0.0.1\x00", "http://127.0.0.1/\x7f",
     "http://127.0.0.1/v1\x0b", "http://127.0.0.1\x85", "http://127.0.0.1 ",
     # non-ASCII
-    "http://127.0.0.1:８０", "http://１２７.0.0.1", "http://127.0.0.1/é", "http://127.0.0.1/‮", "http://lоcalhost", "http://localhost​",
+    "http://127.0.0.1:\uff18\uff10", "http://\uff11\uff12\uff17.0.0.1", "http://127.0.0.1/é", "http://127.0.0.1/\u202e", "http://l\u043ecalhost", "http://localhost​",
     "http://127.0.0.1/．．", "http://localhost́",
     # backslash and percent encoding
     "http://127.0.0.1\\", "http:\\\\127.0.0.1", "http://127.0.0.1/v1\\x", "http://127.0.0.1\\@example.org", "http://127.0.0.1/%2e%2e", "http://127.0.0.1/v%31",
