@@ -413,7 +413,7 @@ def test_the_reverse_env_pair_near_misses(text):
     assert secret_rule(text) is None, text
 
 
-@pytest.mark.parametrize("char", ["​", "‌", "‍", "⁠", "‮", "⁦", "­", "﻿", "᠎"])
+@pytest.mark.parametrize("char", ["\u200b", "\u200c", "\u200d", "\u2060", "\u202e", "\u2066", "\xad", "\ufeff", "\u180e"])
 def test_a_format_character_is_a_control_character(char):
     assert has_control_character("ab" + char + "cd")
     assert has_control_character(char)

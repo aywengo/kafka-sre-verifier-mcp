@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Vendored Kubernetes OpenAPI schema map and synthetic test markers"
+paths = [
+  '''(^|/)src/ksre_verifier/data/schemas/kubernetes-openapi\.json$''',
+]
+regexes = [
+  '''KSRE-SYNTHETIC|SYNTHETIC-SECRET''',
+]
