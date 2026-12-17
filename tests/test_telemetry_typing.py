@@ -43,7 +43,8 @@ def test_every_typed_field_is_one_the_pinned_evaluator_reads():
 
 
 def test_the_schema_types_exactly_these_fields():
-    typed = set(FACT) - {"target", "observed_at", "max_age_seconds", "evidence_ref", "ownership_observation"}
+    typed = set(FACT) - {"target", "observed_at", "max_age_seconds", "evidence_ref", "ownership_observation", "kafka_cluster"}
+    assert FACT["kafka_cluster"]["type"] == "string" and FACT["kafka_cluster"]["maxLength"] == 253  # a binding, not telemetry
     assert typed == {*COUNTS, *FLAGS, *TEXTS, *LISTS}
     assert all(FACT[n] == {"type": "integer", "minimum": 0} for n in COUNTS)
     assert all(FACT[n] == {"type": "boolean"} for n in FLAGS)
@@ -125,9 +126,9 @@ def test_a_collector_with_only_a_stale_fact_is_still_listed(verifier):
 
 
 def test_a_collector_the_evaluator_accepted_is_never_listed_as_stale_or_missing():
-    from support_verifier import BROKER, ISR, action_result, args_for, verifier_with
+    from support_verifier import BROKER, ISR, OWN, action_result, args_for, verifier_with
 
-    flagged = action_result("ready_for_execution", evidence_present=[BROKER, ISR], stale_collectors=[ISR])
+    flagged = action_result("ready_for_execution", evidence_present=[BROKER, ISR, OWN], stale_collectors=[ISR])
     env = verifier_with(evaluate=lambda *a, **k: flagged).evaluate("check_action", args_for("KSV1-CA-001"))
     assert env["result"]["verdict"] == "pass"
     assert env["details"]["stale_collectors"] == [] and env["details"]["missing_collectors"] == []

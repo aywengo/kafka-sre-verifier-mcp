@@ -6,16 +6,18 @@ Not part of the test suite (it uses the network). Exit codes:
 
 * 0: the pin is a release at or above the minimum, its ``release_tag`` is a published GitHub release that names
   the pin version, the tag resolves to the pinned commit, and the bundle digest published in
-  ``contract-manifest.json`` at that commit equals the pinned digest; or the pin is an unreleased commit and the
+  ``contract-manifest.json`` at that commit equals the pinned digest; or the pin is an unreleased commit, the
   ontology repository has published neither a GitHub release nor a tag on the pin's minor line (the version with
-  the pin's major and minor and patch 0, or any later version, and never below the minimum); or a fact could not be
+  the pin's major and minor and patch 0, or any later version, and never below the minimum) and the bundle digest
+  published in ``contract-manifest.json`` at the pinned commit equals the pinned digest; or a fact could not be
   fetched (network error, rate limit, unexpected reply) and nothing else failed (a warning naming it is printed,
   never a failure).
 * 1: the pin version is below the minimum release; or a release pin names a tag that is not a published release,
   does not name the pin version, resolves to another commit, or whose published digest differs from the pin, or the
   tag or the manifest does not exist (HTTP 404, or 422 for the tag); or the pin is an unreleased commit while the
   ontology has published a release or tag at or above that line (move the pin to the published release and its
-  published bundle digest).
+  published bundle digest), or the bundle digest published at the pinned commit differs from the pin, or no
+  ``contract-manifest.json`` exists at that commit.
 * 2: the pin file or the minimum cannot be read (a repository error, not a network problem).
 
 The default-branch ``pyproject.toml`` version is deliberately not a signal: the default branch can run ahead of the
@@ -125,7 +127,10 @@ def decide(
     unavailable: tuple[str, ...] = (),
     facts: ReleaseFacts | None = None,
 ) -> Outcome:
-    """Pure decision. ``*_versions`` are raw names (``v0.3.0``); unparsable names are ignored. ``facts`` only matters for a release pin."""
+    """Pure decision. ``*_versions`` are raw names (``v0.3.0``); unparsable names are ignored.
+
+    ``facts`` holds the tag commit (a release pin only) and the digest published at the pinned commit (both kinds
+    of pin). An unreleased-commit pin given no ``facts`` is decided from the published lines alone."""
     floor = parse_version(minimum)
     if floor is None:
         return Outcome(2, "the minimum ontology release is not a version")
@@ -149,9 +154,27 @@ def decide(
             f"FAIL: the ontology pin is '{pin.get('pin_status')}' at {pin.get('version')}, but the ontology has published "
             f"{', '.join(signals)}. Move the pin to the published release and its published bundle digest.",
         )
-    if unavailable:
-        return Outcome(0, f"warning: could not check {', '.join(unavailable)}; not failing. The pin is an unreleased commit at {pin.get('version')}.")
-    return Outcome(0, f"ok: the pin is the unreleased commit at {pin.get('version')} and the ontology has published no release or tag from {'.'.join(map(str, line))}")
+    commit, digest = pin.get("git_commit"), pin.get("bundle_digest")
+    missing = list(unavailable)
+    verified = ""
+    if facts is not None:
+        if not isinstance(commit, str) or _COMMIT.match(commit) is None:
+            return Outcome(1, f"FAIL: the pinned commit {commit!r} is not a full commit SHA.")
+        if facts.manifest_digest == NOT_FOUND:
+            return Outcome(1, f"FAIL: no contract-manifest.json is published at commit {commit}. Pin a commit of the ontology that publishes its bundle digest.")
+        if facts.manifest_digest is None:
+            missing.append(f"the bundle digest published at commit {commit}")
+        elif facts.manifest_digest != digest:
+            return Outcome(
+                1,
+                f"FAIL: the bundle digest published at commit {commit} is {facts.manifest_digest}, but the pin is {digest}. "
+                "Pin the bundle digest that commit publishes.",
+            )
+        else:
+            verified = f"; its commit {commit} publishes the pinned bundle digest {digest}"
+    if missing:
+        return Outcome(0, f"warning: could not check {', '.join(missing)}; not failing. The pin is an unreleased commit at {pin.get('version')}.")
+    return Outcome(0, f"ok: the pin is the unreleased commit at {pin.get('version')} and the ontology has published no release or tag from {'.'.join(map(str, line))}{verified}")
 
 
 def read_minimum(source: str) -> str | None:
@@ -290,7 +313,8 @@ def main() -> int:
         outcome = decide(pin, minimum, releases, tags, unavailable, release_facts(*parts, pin))
     else:
         releases, tags, unavailable = discover(*parts)
-        outcome = decide(pin, minimum, releases, tags, unavailable)
+        # No tag exists for an unreleased commit: only the digest published at the pinned commit is read.
+        outcome = decide(pin, minimum, releases, tags, unavailable, release_facts(*parts, {**pin, "release_tag": None}))
     print(outcome.message, file=sys.stderr if outcome.code else sys.stdout)
     return outcome.code
 

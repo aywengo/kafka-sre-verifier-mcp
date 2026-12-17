@@ -16,13 +16,13 @@ from ksre_verifier.pin import MINIMUM_ONTOLOGY_RELEASE, PinError, compare_versio
 
 from fixture_support import ROOT
 
-COMMIT = "a0c74966ec2e931f410a045b2c2f9f63d95a94c8"
+COMMIT = "97b7c5fec8ea7598efd30608c633089a6e914057"
 DIGEST = "sha256:" + "0123456789abcdef" * 4
-PUBLISHED_DIGEST = "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a"
+PUBLISHED_DIGEST = "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232"
 
 
 def unreleased(**kw):
-    """An explicit unreleased-commit pin (never derived from the packaged pin, which is a release)."""
+    """An explicit unreleased-commit pin (its status and tag are set here, not read from the packaged pin)."""
     pin = load_pin()
     pin.update(pin_status="unreleased-commit", release_tag=None)
     pin.update(kw)
@@ -30,21 +30,55 @@ def unreleased(**kw):
 
 
 def release(**kw):
-    """An explicit release pin at 0.3.1 (never derived from the packaged pin's status or tag)."""
+    """An explicit release pin at 0.4.1 (never derived from the packaged pin's status or tag)."""
     pin = load_pin()
-    pin.update(version="0.3.1", pin_status="release", release_tag="v0.3.1", bundle_digest=DIGEST)
+    pin.update(version="0.4.1", pin_status="release", release_tag="v0.4.1", bundle_digest=DIGEST)
     pin.update(kw)
     return pin
 
 
-def test_packaged_pin_is_the_published_0_3_0_release():
+def test_packaged_pin_is_the_unreleased_0_4_0_commit():
+    """Contract 1: ontology 0.4.0 at its exact commit and bundle digest, as an unreleased commit with no tag."""
     pin = load_pin()
     assert pin == {
-        "package": "ksre", "repository": "https://github.com/aywengo/kafka-sre-ontology", "version": "0.3.0",
-        "git_commit": COMMIT, "release_tag": "v0.3.0", "bundle_digest": PUBLISHED_DIGEST, "pin_status": "release",
+        "package": "ksre", "repository": "https://github.com/aywengo/kafka-sre-ontology", "version": "0.4.0",
+        "git_commit": "97b7c5fec8ea7598efd30608c633089a6e914057", "release_tag": None,
+        "bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232",
+        "pin_status": "unreleased-commit",
     }
-    assert MINIMUM_ONTOLOGY_RELEASE == "0.3.0"
+    assert (pin["git_commit"], pin["bundle_digest"]) == (COMMIT, PUBLISHED_DIGEST)
+    assert MINIMUM_ONTOLOGY_RELEASE == "0.4.0"
     validate_pin(pin)
+
+
+def test_the_installed_bundle_handshake_is_strict_for_0_4_0():
+    """Contract 1: the installed ontology is 0.4.0, its verdict contract is 0.4.0 and its published and computed
+    bundle digest is the pinned one; every payload this service builds carries exactly those two values."""
+    from ksre import bundle, verdicts
+
+    from ksre_verifier import results
+
+    pin = load_pin()
+    assert ksre.__version__ == pin["version"] == "0.4.0"
+    assert verdicts.contract_version() == "0.4.0"
+    assert bundle.published_digest() == pin["bundle_digest"] == PUBLISHED_DIGEST
+    assert bundle.check() == []
+    self_check()
+    payload = results.passed("tool-execution", "observed")
+    assert (payload["contract_version"], payload["bundle_digest"]) == ("0.4.0", PUBLISHED_DIGEST)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("bundle_digest", "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a"),  # the 0.3.0 bundle
+    ("bundle_digest", "sha256:" + "0" * 64),
+    ("version", "0.3.0"),
+    ("version", "0.4.1"),
+])
+def test_the_handshake_refuses_a_pin_that_is_not_the_installed_bundle(field, value):
+    pin = load_pin()
+    pin[field] = value
+    with pytest.raises(StartupError):
+        self_check(pin=pin)
 
 
 def test_semantic_comparison_uses_integer_triples():
@@ -61,7 +95,7 @@ def test_semantic_comparison_uses_integer_triples():
 @pytest.mark.parametrize("pin", [
     unreleased(),
     unreleased(version="0.10.0"),
-    load_pin(),                                     # the packaged release pin itself
+    load_pin(),                                     # the packaged unreleased-commit pin itself
     release(),
     release(version="0.10.0"),
     release(version="1.0.0", release_tag="v1.0.0"),
@@ -71,8 +105,10 @@ def test_valid_pins(pin):
 
 
 @pytest.mark.parametrize("pin", [
-    unreleased(version="0.2.0"),                    # a 0.2.x pin is never valid, whatever its status
+    unreleased(version="0.2.0"),                    # a pin below 0.4.0 is never valid, whatever its status
     unreleased(version="0.2.9"),
+    unreleased(version="0.3.0"),
+    release(version="0.3.9"),
     release(version="0.2.9"),
     unreleased(release_tag="v0.3.0"),               # unreleased-commit requires a null tag
     unreleased(pin_status="interim"),               # the old status no longer exists
@@ -136,7 +172,7 @@ def test_installed_ontology_version_equals_the_pin():
 def test_package_version():
     import ksre_verifier
 
-    assert ksre_verifier.__version__ == "0.1.1"
+    assert ksre_verifier.__version__ == "0.2.0"
     assert tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["license"] == "Apache-2.0"
 
 
@@ -158,9 +194,10 @@ def test_self_check_detects_empty_documents(name, empty):
 
 
 def test_operational_documents_may_declare_another_version_than_the_pin():
-    """They are byte-identical to 0.2.0 and still declare 0.2.0; the bundle digest, not that field, ties them to the pin."""
+    """A document that did not change still declares the version it last changed in (causal: 0.2.0); the bundle
+    digest, not that field, ties them to the pin."""
     docs = load_documents()
-    assert {doc["version"] for doc in docs.values() if "version" in doc} <= {"0.2.0", "0.3.0"}
+    assert {doc["version"] for doc in docs.values() if "version" in doc} <= {"0.2.0", "0.3.0", "0.4.0"}
     self_check(docs)
 
 
@@ -220,11 +257,13 @@ def test_self_check_detects_an_unreadable_bundle(monkeypatch):
 def test_self_check_detects_a_foreign_verdict_contract(monkeypatch):
     from ksre import verdicts
 
-    monkeypatch.setattr(verdicts, "contract_version", lambda: "0.4.0")
-    with pytest.raises(StartupError):
-        self_check()
-    monkeypatch.setattr(verdicts, "contract_version", lambda: "0.3.7")
-    self_check()  # any 0.3.x is the line this service speaks
+    for foreign in ("0.3.0", "0.3.7", "0.5.0", "1.4.0", "0.4", "0.4.0\n", None):
+        monkeypatch.setattr(verdicts, "contract_version", lambda foreign=foreign: foreign)
+        with pytest.raises(StartupError) as info:
+            self_check()
+        assert str(info.value) == "installed ontology verdict contract is not a 0.4.x version"
+    monkeypatch.setattr(verdicts, "contract_version", lambda: "0.4.7")
+    self_check()  # any 0.4.x is the line this service speaks
 
 
 def test_startup_errors_carry_no_data():
@@ -248,8 +287,16 @@ def test_catalogue_contents():
     assert ont.is_gitops_resource("ksre:resource/gitops-kafka-repo")
     assert ont.is_gitops_resource("ksre:resource/argocd-application")
     assert not ont.is_gitops_resource("ksre:resource/strimzi-kafka-cr")
-    assert ont.invariants == {"ksre:ownership-invariant/R1", "ksre:ownership-invariant/R2", "ksre:ownership-invariant/R3"}
-    assert "statefulset" not in ont.resource_kinds and "pod" in ont.resource_kinds
+    assert ont.invariants == {f"ksre:ownership-invariant/R{i}" for i in (1, 2, 3, 4, 5)}
+    assert {"statefulset", "strimzipodset", "pod"} <= ont.resource_kinds
+    statefulset, podset = ont.resources["ksre:resource/broker-statefulset"], ont.resources["ksre:resource/broker-strimzipodset"]
+    assert (statefulset.kind, statefulset.group, statefulset.parent) == ("StatefulSet", "apps", "ksre:resource/strimzi-kafka-cr")
+    assert (podset.kind, podset.group, podset.parent) == ("StrimziPodSet", "core.strimzi.io", "ksre:resource/strimzi-nodepool-cr")
+    assert [p.id for p in ont.parents_of(podset)] == ["ksre:resource/strimzi-nodepool-cr", "ksre:resource/strimzi-kafka-cr"]
+    assert [p.id for p in ont.parents_of(statefulset)] == ["ksre:resource/strimzi-kafka-cr"]
+    assert ont.parents_of(None) == () and ont.parents_of(ont.resources["ksre:resource/gitops-kafka-repo"]) == ()
+    assert {"deny_and_redirect_to_cr", "deny_and_redirect_to_gitops", "block_destructive"} <= ont.on_violations
+    assert "ksre:collector/inspect-resource-ownership" in ont.actions["ksre:action/restart-broker"].required_collectors
 
 
 def test_catalogue_is_immutable():

@@ -11,7 +11,8 @@ DESCRIPTIONS = {
         "Read-only, deterministic check of a proposed Kafka/Kubernetes mutation against the pinned "
         "ontology (forbidden operations, control-loop ownership, action preconditions) using the "
         "evidence supplied in the request. Returns one ontology verdict payload in `result` "
-        "(verdict pass, repair or block; this tool never returns escalate) with tool-specific "
+        "(verdict pass, repair, block, or escalate when every deterministic precondition holds and only human "
+        "approval is outstanding) with tool-specific "
         "`details`. Only pass permits execution. The tool holds no credentials, runs no cluster "
         "command, and grants no write authority."
     ),

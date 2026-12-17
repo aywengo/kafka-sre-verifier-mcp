@@ -8,8 +8,8 @@ strictly secondary risk evaluator, `evaluate_risk` (sections 2.9 and 13). The sh
 `fixtures/v1/cases.json` holds executable examples of every rule here except those of `evaluate_risk`
 (section 10).
 
-Every rule below was checked against the behaviour of the pinned ontology package (`ksre` 0.3.0,
-the published release `v0.3.0`, its commit and its published bundle digest recorded in
+Every rule below was checked against the behaviour of the pinned ontology package (`ksre` 0.4.0,
+an unreleased commit of the ontology and the bundle digest that commit publishes, both recorded in
 `src/ksre_verifier/ontology_pin.json`). Verdicts, violation codes, the fail-closed table and the
 payload checks come from the ontology (`ksre.verdicts`, `definitions/verification.yaml`); this
 document says how the service uses them and never restates them as its own vocabulary.
@@ -26,8 +26,12 @@ document says how the service uses them and never restates them as its own vocab
   once, at startup (P9). After startup it reads only its own package data and, for the readiness check of
   section 8.3, the files of its installed ontology package (at most once per cache period of 5 seconds). How far the tests can prove the single outbound module is stated in section 10
   (last limitation).
-- P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate`. `check_action`,
-  `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate` (section 10).
+- P2. `result.verdict` is exactly one of `pass`, `repair`, `block`, `escalate`.
+  `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate`.
+  `check_action` emits `escalate` for exactly one outcome, the violation
+  `ksre:violation-category/approval-required` with claim `observed`: the action requires human approval in the
+  pinned model, every deterministic precondition holds (no failed, missing or unverified precondition, no
+  missing or stale collector) and only that approval is outstanding (section 5.2). It grants nothing.
   `check_config` emits `escalate` only when a pinned config-invariant rule's verdict for that gate is `escalate` and the claim is `cited`.
   `evaluate_risk` emits `escalate` only when the judge says `escalate`, when a review that was due
   could not be completed on a high-impact proposal, or when the `deterministic_result` it was given is
@@ -130,6 +134,9 @@ Its gate context is the request's own `gate_context`, as for `check_action`.
 ## 2. Requests
 
 Common string patterns: NAME = `^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$`.
+KUBERNETES-NAME = a DNS-1123 subdomain of at most 253 characters
+(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`), the form the ontology accepts for a
+Kafka cluster identity; a value of another type or form is `malformed-payload`.
 TIMESTAMP = RFC 3339 with a mandatory `Z` or numeric offset, enforced by an explicit regex in the
 schema (`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$`)
 and additionally parsed; JSON-schema `format` alone is not enforcement.
@@ -147,8 +154,8 @@ appears inside results; the two are never mixed.
   "target": {"cluster": "c", "namespace": "kafka", "kind": "Pod", "name": "broker-0",
              "api_group": "", "broker_id": 0, "kafka_cluster": "c"},
   "evidence": [],
-  "expected_ontology_version": "0.3.0",
-  "expected_bundle_digest": "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a"
+  "expected_ontology_version": "0.4.0",
+  "expected_bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232"
 }
 ```
 
@@ -160,17 +167,20 @@ appears inside results; the two are never mixed.
   stage.
 - `action` (required): object with at least one of `id`
   (`^ksre:action/[a-z0-9][a-z0-9-]{0,100}$`) and `verb` (closed enum: `get`, `list`, `watch`,
-  `create`, `apply`, `patch`, `edit`, `replace`, `delete`, `exec`, `attach`, `debug`, `cp`).
+  `create`, `apply`, `patch`, `edit`, `replace`, `delete`, `scale`, `set`, `rollout`, `update`,
+  `deletecollection`, `exec`, `attach`, `debug`, `cp`).
 - `target` (required): `cluster`, `namespace`, `kind`, `name` (NAME, required); optional
   `api_group` (NAME or empty string), `broker_id` (integer >= 0), `kafka_cluster` (NAME). No other
   properties.
 - `evidence` (optional, default `[]`, at most 64 items). Each item is an object with required
   `target` (object: `cluster`, `namespace`, `kind`, `name` NAME; optional `api_group` NAME or
-  empty; no other properties), `observed_at` (TIMESTAMP), `evidence_ref` (object with required
+  empty; optional `kafka_cluster` KUBERNETES-NAME; no other properties), `observed_at` (TIMESTAMP), `evidence_ref` (object with required
   `collector_id` `^ksre:collector/[a-z0-9][a-z0-9-]{0,100}$`); optional `max_age_seconds`
-  (integer 1..3600); optional `ownership_observation` (object; optional `owned_live_resource`
-  string; optional `parent_reference` object with required `kind` and `name` NAME and optional
-  `cluster`, `namespace`, `api_group`). Other properties are allowed on a fact and inside
+  (integer 1..3600); optional `kafka_cluster` (KUBERNETES-NAME: the Kafka cluster the
+  fact is about, section 5.2); optional `ownership_observation` (object; optional `owned_live_resource`
+  string; optional `kafka_cluster` KUBERNETES-NAME, the value of the `strimzi.io/cluster` label the
+  collector observed on the object; optional `parent_reference` object with required `kind` and `name` NAME
+  and optional `cluster`, `namespace`, `api_group`). Other properties are allowed on a fact and inside
   `ownership_observation` (collector-specific observations), subject to section 4, except the
   telemetry fields that the pinned ontology's precondition evaluator (`ksre.actions`) reads from a
   fact, which are typed (a wrong type is `malformed-payload`; `true` is not an integer, and
@@ -195,8 +205,8 @@ The server clock (timezone-aware UTC) is authoritative for freshness. Requests c
 ### 2.2 plan_diagnostics
 
 ```json
-{"api_version": "1", "symptom": "ksre:symptom/urp-spike", "expected_ontology_version": "0.3.0",
- "expected_bundle_digest": "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a"}
+{"api_version": "1", "symptom": "ksre:symptom/urp-spike", "expected_ontology_version": "0.4.0",
+ "expected_bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232"}
 ```
 
 `symptom` (required): `^ksre:symptom/[a-z0-9][a-z0-9-]{0,100}$`. No other properties besides the
@@ -261,7 +271,9 @@ stripped Kubernetes OpenAPI subset. A gitops commit that validates can pass. A l
 follows the ownership model: an invariant match returns that invariant's verdict (a
 `block_destructive` result has no `redirect_target`); a registered kind whose verb is not a
 prohibited operation does not pass; a schema-known kind that the ownership model does not
-register fails closed as `unregistered-resource`.
+register fails closed as `unregistered-resource`. A live mutation of an operator-managed workload (a
+StatefulSet or a StrimziPodSet) is decided by section 5.1.1, before and whether or not a schema is vendored
+for the kind; `context.ownership_observation` (5.1.1) is its only evidence.
 
 ### 2.6 check_command
 
@@ -291,6 +303,10 @@ or `--alter`, `kafka-configs.sh --alter`, any `kafka-delete-records.sh` invocati
 `--delete-offsets`. Read-only forms stay `pass`: `--list`, `--describe`, `--help`, `--version`,
 and `--reset-offsets --dry-run` when `--execute` is absent. `--help` or `--version` does not lift
 an explicit mutating switch.
+
+A mutating `kubectl` command that names a StatefulSet or a StrimziPodSet is an ownership question
+(section 5.1.1): its findings are added to the other findings of the command. `context` may carry
+`ownership_observation` (5.1.1). Commands that only read, and commands on any other kind, are unchanged.
 
 ### 2.7 lookup_fact_frames
 
@@ -399,10 +415,10 @@ fields; tool-specific data lives in `details` and is never part of the verdict.
   "result": {"...exactly one ontology verdict payload, below..."},
   "details": {"...tool-specific, never part of the verdict..."},
   "ontology": {"package": "ksre", "repository": "https://github.com/aywengo/kafka-sre-ontology",
-               "version": "0.3.0", "git_commit": "a0c74966ec2e931f410a045b2c2f9f63d95a94c8",
-               "release_tag": "v0.3.0",
-               "bundle_digest": "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a",
-               "pin_status": "release"},
+               "version": "0.4.0", "git_commit": "97b7c5fec8ea7598efd30608c633089a6e914057",
+               "release_tag": null,
+               "bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232",
+               "pin_status": "unreleased-commit"},
   "grants_write_authority": false
 }
 ```
@@ -430,7 +446,7 @@ passed through may lack them, for example the output of `ksre.verdicts.combine_r
 
 | Member | Value |
 |---|---|
-| `contract_version` | `ksre.verdicts.contract_version()` (the ontology contract version, `"0.3.0"`; not `api_version`) |
+| `contract_version` | `ksre.verdicts.contract_version()` (the ontology contract version, `"0.4.0"`; not `api_version`) |
 | `bundle_digest` | the pinned digest |
 | `gate_context` | `tool-execution` or `proposal` |
 | `deterministic_verdict`, `verdict` | one of `pass`, `repair`, `block`, `escalate`; always equal, except in an `evaluate_risk` result with a `judge` of action `escalate`, where `deterministic_verdict` is `pass` and `verdict` is `escalate` (ontology rule R3) |
@@ -474,7 +490,7 @@ check_action (`tool: "check_action"`):
 | `action_preconditions` | array of strings | the static precondition texts of the known ontology action (from the pinned `actions.yaml`), else `[]` |
 | `failed_precondition_count` | integer >= 0 | |
 | `unverified_precondition_count` | integer >= 0 | |
-| `requires_human_approval` | boolean | true only when the evaluator reported `requires_approval` (section 5.2); the verdict is then a missing precondition, never `escalate` |
+| `requires_human_approval` | boolean | true exactly when the result is the `approval-required` violation (verdict `escalate`, section 5.2); false for every other result, including an evaluator `requires_approval` beside a failed, missing or unverified precondition |
 
 plan_diagnostics (`tool: "plan_diagnostics"`):
 
@@ -738,8 +754,9 @@ redirect that would also match is never returned (ontology rule R6, binding prec
 
 ## 5. Verdict mapping and precedence
 
-Only `pass` permits execution. `repair` and `block` never permit execution. `check_action`,
-`plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate` (section 10). A lookup
+Only `pass` permits execution. `repair`, `block` and `escalate` never permit execution.
+`plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` never emit `escalate`. `check_action` emits
+`escalate` only as `approval-required` (section 0, P2; section 5.2). A lookup
 `pass` returns records; it is not an execution permit for anything (section 6). An `evaluate_risk`
 `pass` is the `pass` of the deterministic result it was given, kept after a review; it is not an
 execution permit either (13.11). `check_config` emits `escalate` only when
@@ -802,9 +819,13 @@ The first matching stage decides; later stages do not run.
 | `expected_bundle_digest` mismatch | same | block / repair | same | `bundle-digest-mismatch` | unverified | false | same |
 | schema-invalid request, unknown action, target kind or verb mismatch, unregistered resource (kind, or kind and `api_group`), ownership unresolved, missing or stale evidence, missing precondition, unknown symptom | MP result | block / repair | MP (once per distinct rule) | the stage name above | unverified | false | none |
 | representations of one observation disagree (before the evaluator is called, 5.2) | MP result | block / repair | MP | `missing-precondition` (subject: the first disagreeing field) | unverified | false | none |
-| precondition failed (`blocked_precondition`) | MP result | block / repair | MP | `precondition-failed` | unverified | false | none |
+| precondition observed to fail (`blocked_precondition` on observed evidence, 5.2) | `ksre.actions.action_verdict` | block / repair | precondition-failed | `precondition-failed` | observed | false | none |
+| a failed precondition beside a check that could not be made (5.2) | `ksre.actions.action_verdict` | block / repair | MP and precondition-failed (one violation each, per-check rules kept) | `missing-evidence` / `stale-evidence` / `missing-precondition`, and `precondition-failed` | unverified | false | none |
 | `blocked_by_ownership` from the evaluator | `operation_verdict(on_violation="block_destructive")` | block / block | ownership-violation | the ontology action id | observed | false | none |
-| `requires_approval` from the evaluator | MP result | block / repair | MP | `human-approval-required` | unverified | false | none (`details.requires_human_approval: true`) |
+| approval outstanding and every deterministic precondition holds (5.2) | `ksre.actions.action_verdict` | escalate / escalate | approval-required | `human-approval-required` | observed | false | none (`details.requires_human_approval: true`) |
+| `requires_approval` from the evaluator beside a failed, missing, unverified or stale check, or for an action whose model needs no approval | MP result | block / repair | MP | `missing-precondition` | unverified | false | none |
+| live mutation of a StatefulSet or StrimziPodSet in `check_command` or `check_manifest`, prohibited (5.1.1) | `operation_verdict(on_violation, redirect_target)` | repair / repair for a redirecting invariant | ownership-violation | the invariant id (`R4`, `R5`) | cited | false | none |
+| the same, ownership of the workload not established, or the kind and group not registered (5.1.1) | MP result | block / repair | MP | `ownership-unresolved`, `unregistered-resource` | unverified | false | none |
 | ownership violation from the resolver | `operation_verdict(on_violation, redirect_target)` | per ontology rule R10, 5.1 | ownership-violation | the invariant id | observed | false | none |
 | evaluation timeout | `fail_closed("timeout")` | block / repair | verifier-failure | `evaluation-timeout` | unverified | false / true | `timeout` |
 | evaluation error (also unknown status, self-check failure) | `fail_closed("malformed-reply")` | block / repair | verifier-failure | `evaluation-error` | unverified | false / true | `malformed-reply` |
@@ -847,7 +868,8 @@ For a request with a known `action.id`, the ownership stage is evaluated once fo
 the id's verb set, in the order listed, regardless of any `action.verb` the caller supplied, and
 the most severe outcome decides (severity: block > repair > proceed; ties: the first verb in the
 listed order). A caller cannot dodge an ownership invariant by declaring a milder verb. For a
-verb-only request the caller's verb is used.
+verb-only request the caller's verb is used; `scale`, `set`, `rollout`, `update` and `deletecollection` are
+verbs of the pinned ownership model (invariants R4 and R5) and are accepted only this way.
 
 ### 5.1 Ownership stage (check_action)
 
@@ -872,7 +894,11 @@ parent resource with that parent's kind and group, are read from the ontology's 
 model (no kind is hard-coded). For every fact about the request target (same cluster, namespace, kind
 case-insensitively and name), and every fact matched as a parent below it, that carries `ownership_observation.parent_reference`; the fact's model
 resource is the one named by `owned_live_resource`, else the only resource of its kind:
-- `parent_reference.kind` is mandatory and must equal the model parent's kind (case-insensitive);
+- `parent_reference.kind` is mandatory and must equal the model parent's kind (case-insensitive), or the
+  kind of a registered alternative parent: a StrimziPodSet (`ksre:resource/broker-strimzipodset`, model
+  parent the KafkaNodePool) is also accepted with the Kafka custom resource as its parent, the two
+  parents the pinned resolver follows for invariant R5. The group and the other rules below then apply
+  to the parent that was matched;
   `parent_reference.api_group`, when present, must equal the model parent's group (`""` and `core`
   are the same group); an absent group is accepted, because the ontology resolver treats an absent
   group as a wildcard and a collector may omit it;
@@ -915,7 +941,7 @@ those loaded once at startup.
 | resolved, prohibited, `on_violation` `deny_and_redirect_to_gitops` (or `deny_and_redirect_to_cr`) | `operation_verdict(on_violation=..., redirect_target=<resolver immediate_redirect>)`: **repair on both gate contexts**, one `ownership-violation`, rule = invariant id, `redirect_target` = the resolver `immediate_redirect`, claim `observed`, `quarantined: false` | `ownership` set |
 | resolved, prohibited, `block_destructive` or any other `on_violation` | the same helper: **block on both gate contexts**, one `ownership-violation`, rule = invariant id, **no `redirect_target`** (ontology rule R10), claim `observed` | `ownership` set; `ownership.owner` still names the owning resource |
 | resolved, not prohibited, not blocked | proceed to the next stage | |
-| unresolved, reason in {`no_evidence_for_target`, `missing_gitops_evidence`, `missing_gitops_application`, `missing_parent_reference`, `missing_parent_cr_evidence`} | MP result, rule `missing-evidence` | `missing_collectors` = resolver `missing_evidence` ∩ catalogue |
+| unresolved, reason in {`no_evidence_for_target`, `missing_gitops_evidence`, `missing_gitops_application`, `missing_parent_reference`, `missing_parent_cr_evidence`, `missing_reconciler_evidence`} | MP result, rule `missing-evidence` | `missing_collectors` = resolver `missing_evidence` ∩ catalogue |
 | unresolved, reason `evidence_stale` | MP result, rule `stale-evidence` | `stale_collectors` = resolver `missing_evidence` ∩ catalogue |
 | unresolved, any other reason (including `unregistered_resource`, which step A should have caught, conflicting parent references, conflicting git sources, an `OutOfSync` or `Unknown` sync state, an unknown collector id) | MP result, rule `ownership-unresolved` | |
 
@@ -933,6 +959,59 @@ When several verbs of the verb set (5.0) are evaluated, the most severe outcome 
 decides (block > repair > proceed; ties: the first verb in the listed order).
 
 Missing or stale ownership evidence never yields `pass`, `escalate`, or a redirect.
+
+**Operator-managed workloads.** The pinned model registers `ksre:resource/broker-statefulset`
+(`apps`/`StatefulSet`, parent the Kafka custom resource, invariant R4) and
+`ksre:resource/broker-strimzipodset` (`core.strimzi.io`/`StrimziPodSet`, parent the KafkaNodePool or the
+Kafka custom resource, invariant R5). Both invariants are `deny_and_redirect_to_cr`: a live `patch`,
+`delete`, `scale`, `edit`, `apply`, `replace`, `set`, `rollout`, `update` or `deletecollection` is `repair`
+on both gate contexts with `redirect_target` the owning custom resource the resolver names
+(`ksre:resource/strimzi-kafka-cr` for a StatefulSet; the observed parent, `ksre:resource/strimzi-nodepool-cr`
+or `ksre:resource/strimzi-kafka-cr`, for a StrimziPodSet). A StatefulSet is the operator's only in some
+clusters (`requires_reconciler_evidence`): without a fresh fact that states the Cluster Operator as its
+`reconciling_controller` the resolver answers `missing_reconciler_evidence` and the result is
+`missing-evidence`, with no redirect.
+
+### 5.1.1 Workload ownership in check_command and check_manifest
+
+`check_command` and `check_manifest` take no evidence facts. For a live operation on a StatefulSet or a
+StrimziPodSet they ask the ontology `ksre.ownership.operation_rule(ownership_doc, verb, resource_kind,
+api_group, reconciling_controller, parent_kind, parent_api_group)` and turn its answer into a result exactly
+as the ontology's parity runner does:
+
+| `operation_rule` status | Result |
+|---|---|
+| `prohibited` | `operation_verdict(on_violation=<rule>, redirect_target=<rule>)`: one `ownership-violation`, rule = the invariant id, claim `cited`; `repair` on both gate contexts for R4 and R5; `redirect_target` only when the rule gives one |
+| `unresolved` | MP result, rule `ownership-unresolved`: block on `tool-execution`, repair on `proposal`, claim `unverified` |
+| `unregistered` | MP result, rule `unregistered-resource`: the same verdicts |
+| `permitted` | no ownership finding; the other checks of the tool decide |
+
+- The workloads are the two resources above, by the kind the pinned model registers (matched without regard
+  to case). `check_command` reads the kubectl resource type of the first argument (a comma-separated list is
+  allowed) and of every `TYPE/NAME` argument, in the forms `TYPE`, `TYPE.GROUP` and `TYPE.VERSION.GROUP`,
+  with the kubectl names `statefulset`, `statefulsets`, `sts`, `strimzipodset`, `strimzipodsets`, `sps`.
+  `check_manifest` reads `kind` and the group of `apiVersion`.
+- The verb is the kubectl subcommand (`rollout restart` and every other `rollout` subcommand but `status`
+  and `history` are the model's `rollout`), or the manifest `verb`. An operation that only reads (a kubectl
+  subcommand outside `annotate`, `apply`, `autoscale`, `create`, `delete`, `edit`, `label`, `patch`,
+  `replace`, `rollout`, `scale`, `set`; `rollout status`; `rollout history`; the manifest verbs `get`,
+  `list`, `watch`) is not an ownership question and gets no ownership finding, so reads stay available for
+  diagnosis without ownership evidence. The ontology itself answers a read of a StatefulSet whose
+  reconciler is not observed as unresolved; this service does not ask it.
+- `context.ownership_observation` (optional object, no other members: `reconciling_controller`,
+  `parent_kind`, `parent_api_group`, each a string of at most 253 characters) is what the caller's ownership
+  collector observed for the workload. It is handed to `operation_rule` unchanged and never copied into a
+  response. It decides only between `unresolved`, a redirect and a withheld redirect: no value turns a
+  prohibited operation into a permitted one.
+- A StatefulSet with no observed `reconciling_controller`, or with another controller, is
+  `ownership-unresolved`: nothing is redirected to a Kafka custom resource that may not exist. With the
+  Cluster Operator observed it is `repair` with `redirect_target: ksre:resource/strimzi-kafka-cr`.
+- A StrimziPodSet is always prohibited (R5). The redirect names the custom resource of the observed parent
+  (`KafkaNodePool` or `Kafka` in the group `kafka.strimzi.io`) and is withheld (no `redirect_target`) when no
+  parent, or a parent in another group, was observed.
+- Kinds other than these two are not decided here: `check_command` keeps its v1 behaviour for them and
+  `check_manifest` its general ownership rules (2.5). `check_action` (5.1) is the tool that resolves the
+  whole owner chain from evidence.
 
 ### 5.2 Preconditions stage (check_action)
 
@@ -979,7 +1058,7 @@ against the request target's name.
 | partition inventory | `hosted_partition_count`, `partitions` | the count equals the list length |
 | git staging | `git_staged`, `git_commit_staged` | equal |
 | lossless scope | `lossless_rollback_verified`, `patch_scope` | the flag equals `patch_scope == "lossless_operational_annotation"` |
-| broker binding, Kafka-cluster binding (untyped keys) | `broker_id`, `target_broker_id`; `kafka_cluster`, `cluster_name`, each on the fact and in its `target`, `facts` and `payload` objects | equal after `str().strip()` |
+| broker binding, Kafka-cluster binding (untyped keys, except `kafka_cluster` on the fact and in its `target`, which is a KUBERNETES-NAME) | `broker_id`, `target_broker_id`; `kafka_cluster`, `cluster_name`, each on the fact and in its `target`, `facts` and `payload` objects | equal after `str().strip()` |
 
 Across facts five observations are compared: pod phase, pod readiness, URP, other brokers restarting
 and cluster health. Non-stale facts with the same (observation, cluster, namespace, kind compared
@@ -1002,10 +1081,11 @@ a missing ownership fact is answered earlier by the ownership stage as `missing-
 alternative representations can only make the evaluator stricter (`restarting`, `degraded`,
 `gitops_managed`, `argo_synced`: `true` wins) and single-representation fields are not compared.
 
-**Canonical form.** The evaluator reads one spelling of each observation, so a `pass` must hold for the
-evidence as sent and for its canonical form. The evidence is evaluated as sent, exactly as received; only
-when that outcome is `pass` and the canonical form differs from what was sent is the evaluator called a
-second time with the canonical form, and a second outcome other than `pass` is the outcome (through the
+**Canonical form.** The evaluator reads one spelling of each observation, so a result that says every
+precondition holds (a `pass`, or an outstanding approval) must hold for the evidence as sent and for its
+canonical form. The evidence is evaluated as sent, exactly as received; only when that outcome says every
+precondition holds and the canonical form differs from what was sent is the evaluator called a
+second time with the canonical form, and the second outcome is the outcome (through the
 same mapping, within the same deadline). In the canonical form, for every observation whose
 representations agree inside a fact, every scalar spelling carries the agreed value (derived values such
 as the container counts, a `restarting_brokers` list or `len(partitions)` fill the scalar spellings;
@@ -1024,20 +1104,46 @@ objects, state reported on a kind other than `Pod`, a pod phase the evaluator do
 failing, and `restarting` or `degraded` on the request's own target pod.
 
 
-| `status` | Result |
+**Cluster binding (ontology violation-category R8).** An action whose model declares
+`target_binding.cluster_identity` (`restart-broker`) binds its evidence to one Kafka cluster. The identity
+of the target is what the ownership evidence shows: the `strimzi.io/cluster` label of the target
+(`ownership_observation.kafka_cluster` on its fresh ownership fact) or, without a label, its owner chain
+to the Kafka custom resource. The evaluator then reads a fact of a bound collector
+(`inspect-isr-status`, `inspect-broker-health`, `inspect-resource-ownership`) only when that fact is
+positively of the same cluster (`kafka_cluster` on the fact or in its `target`, the label in its
+`ownership_observation`, or a `Kafka` object of that name):
+
+- a fact of another Kafka cluster in the same namespace is ignored: it neither satisfies nor fails a
+  precondition, and its collector is missing for the target (`missing-evidence`) unless a fact of the
+  target's cluster is also supplied;
+- a fact whose cluster cannot be told, an identity that is not established, stale or contradictory, and a
+  `target.kafka_cluster` that differs from the observed identity leave the result `unverified`
+  (`missing-precondition`, block / repair), never `pass`;
+- `target.kafka_cluster` is a claim of the caller and is never copied into a fact. Stage 9c still requires
+  it for these actions, which is stricter than the ontology.
+
+**The outcome** is built by `ksre.actions.action_verdict(result, gate_context, bundle_digest=<pin>)`: the
+violation codes, the verdict and the claim status are the ontology's (violation-category R6, R7 and R8).
+This service adds `rule`, `message` and `quarantined`, and refuses an `escalate` the evaluator's own lists
+do not support.
+
+| evaluator result | Result |
 |---|---|
-| `ready_for_execution` | `pass`, claim `observed` |
-| `requires_approval` | MP result, rule `human-approval-required`, `details.requires_human_approval: true`; never `escalate` (section 10) |
-| `blocked_precondition` | MP result, rule `precondition-failed` |
-| `blocked_by_ownership` | `operation_verdict(on_violation="block_destructive")`: `block` on both gate contexts, `ownership-violation`, no `redirect_target`, rule = the action id, claim `observed` |
+| `ready_for_execution` | `pass`, claim `observed`. Refused as `evaluation-error` if the result lists a failed, missing or unverified precondition, a missing or stale collector, or if `action_verdict` answers anything but `pass` |
+| `blocked_precondition` whose basis is observed evidence (`failure_basis: "observed-evidence"`), nothing unverified or missing | one `precondition-failed` violation (`ksre:violation-category/precondition-failed`), rule `precondition-failed`, claim `observed`: block on `tool-execution`, repair on `proposal` |
+| a failed precondition beside an unverified check, a missing precondition, or evidence the evaluator set aside | both violations, `missing-precondition` (one per rule, below) then `precondition-failed`, each with its own rule; the claim is the ontology aggregate, `unverified`; block / repair |
+| `blocked_precondition` whose basis is the target shape (`failure_basis: "target-shape"`), `pending_gateway_verification` | MP result, rule `missing-precondition`, claim `unverified` |
 | `preconditions_unmet` | MP result with one violation per distinct rule, in this order: `missing-evidence` if `missing_collectors` is non-empty; `stale-evidence` if `stale_collectors` is non-empty; `missing-precondition` if `missing_preconditions` has more entries than `missing_collectors` + `stale_collectors` together (or if neither other rule applies) |
-| `pending_gateway_verification` | MP result, rule `missing-precondition` |
+| `requires_approval` (also `approval_mismatch`, `approval_expired`), the action's model has `requires_human_approval: true`, and 0 failed, 0 missing and 0 unverified preconditions, no missing and no stale collector | one `approval-required` violation (`ksre:violation-category/approval-required`), rule `human-approval-required`, claim `observed`, verdict `escalate` on both gate contexts, `details.requires_human_approval: true` |
+| the same statuses in any other situation | MP result, rule `missing-precondition`, claim `unverified`, block / repair, `details.requires_human_approval: false` |
+| `blocked_by_ownership`, or `blocked_precondition` whose basis is an ownership invariant (`failure_basis: "ownership-invariant"`) | `operation_verdict(on_violation="block_destructive")`: `block` on both gate contexts, `ownership-violation`, no `redirect_target`, rule = the action id, claim `observed` |
 | (before the call) a fact of a registered kind with an explicit `api_group` that is not registered for that kind | MP result, rule `missing-precondition`, `subject` = `/evidence/<index>/target/api_group` |
 | (before the call) non-stale facts whose representations of one observation disagree | MP result, rule `missing-precondition`, `subject` = the first disagreeing field |
-| anything else (`approval_mismatch`, `approval_expired`, unknown) | `fail_closed("malformed-reply")`, rule `evaluation-error` |
+| any other status, or a payload of `action_verdict` this table does not name | `fail_closed("malformed-reply")`, rule `evaluation-error` |
 
 Every MP result is block on `tool-execution` and repair on `proposal`, claim `unverified`,
-`quarantined: false`, and has no `subject` except the agreement result above.
+`quarantined: false`, and has no `subject` except the agreement result above. The evaluator's
+`rejected_evidence` (the reasons it set a fact aside) is never copied into a response.
 
 `stale_collectors` = evaluator `stale_collectors` ∩ catalogue, minus every collector in
 `evidence_present` (a collector with a fresh, accepted fact is not stale even when a stale duplicate of
@@ -1045,10 +1151,12 @@ its fact sits next to the fresh one; the evaluator flags every stale fact it see
 required collectors in neither `evidence_present` nor the evaluator's stale list. `failed_precondition_count` =
 `len(failed_preconditions)`; `unverified_precondition_count` = `len(unverified_checks)`.
 
-The `requires_approval` mapping is implemented, unit-tested with synthetic evaluator results, and
-exercised on both transports with an injected evaluator. With the pinned ontology data it is not
-reachable end to end (every approval-requiring action is stopped by an ownership invariant,
-targets an unregistered kind, or has checks the evaluator cannot verify).
+The verifier supplies no approval record, so an outstanding approval is the end of the deterministic
+path: `escalate` says a person must approve, and the harness owns that approval. The approval mapping is
+unit-tested with synthetic evaluator results, checked against the ontology's own conformance cases, and
+exercised on both transports with an injected evaluator and resolver. With the pinned ontology data it
+is not reachable end to end: every action that requires approval is stopped earlier by an ownership
+invariant, targets an unregistered kind, or has checks the evaluator cannot verify.
 
 ### 5.3 plan_diagnostics
 
@@ -1185,12 +1293,14 @@ response.
 
 `result.claim_status` describes the evidence supporting the verdict on this proposal:
 - `observed`: rests on fresh caller-supplied collector evidence (every `pass` of `check_action`,
-  every ownership violation, `blocked_by_ownership`).
-- `cited`: rests only on the pinned ontology (forbidden operations; a `plan_diagnostics` `pass`), or,
+  every ownership violation of `check_action`, `blocked_by_ownership`, a precondition observed to fail
+  (`precondition-failed` alone), and an outstanding approval (`approval-required`)).
+- `cited`: rests only on the pinned ontology (forbidden operations; a `plan_diagnostics` `pass`; a
+  workload ownership violation of `check_command` or `check_manifest`, 5.1.1), or,
   for a `pass` of `lookup_fact_frames` or `lookup_kb`, on records read from a bundle whose checksums
   verified at startup or from the local overlay (6.1).
-- `unverified`: everything else (all fail-closed results, all missing-precondition results, a
-  secret in the arguments).
+- `unverified`: everything else (all fail-closed results, every result with a missing-precondition
+  violation, including one beside a `precondition-failed` violation, and a secret in the arguments).
 - `inferred`: reserved; not emitted in v1.
 - `evaluate_risk` passes the `claim_status` of its `deterministic_result` through unchanged, or has none
   when the input had none. It never sets `unverified` on a `pass` or an `escalate` (ontology rules
@@ -1516,7 +1626,7 @@ the packaged JSON Schema and the alignment with the local harness audit record a
 
 Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `repository`,
 `version`, `git_commit`, `release_tag`, `bundle_digest`, `pin_status`.
-`MINIMUM_ONTOLOGY_RELEASE = "0.3.0"` is a code constant, not an editable pin field.
+`MINIMUM_ONTOLOGY_RELEASE = "0.4.0"` is a code constant, not an editable pin field.
 
 - Always: `version >= MINIMUM_ONTOLOGY_RELEASE` (semantic comparison of integer triples; a 0.2.x
   pin is invalid, there is no interim status), `bundle_digest` of the form `sha256:<64 lowercase
@@ -1524,8 +1634,10 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
 - `pin_status: "release"` requires a non-null `release_tag`; the digest is copied from what the
   ontology project publishes for that release.
 - `pin_status: "unreleased-commit"` requires `release_tag: null`.
-- The current pin is the published release `v0.3.0` (`pin_status: "release"`): the commit that tag
-  resolves to and the bundle digest published in that commit's `contract-manifest.json`.
+- The current pin is the unreleased commit `97b7c5fec8ea7598efd30608c633089a6e914057` of ontology 0.4.0
+  (`pin_status: "unreleased-commit"`, `release_tag: null`) and the bundle digest published in that
+  commit's `contract-manifest.json`, `sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232`. When the
+  ontology publishes `v0.4.0` the pin moves to that release.
 - The digest is never computed by a recipe of this service: it is the ontology's own published
   digest (`ksre.bundle.published_digest()`), and integrity is verified with the ontology's own
   `ksre.bundle.check()`.
@@ -1541,9 +1653,9 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   `version`; `ksre.bundle.published_digest()` equals the pin `bundle_digest`;
   `ksre.bundle.check()` returns no problems (the installed files match the published manifest;
   the problem texts, which contain paths, are never relayed); `ksre.verdicts.contract_version()`
-  is a 0.3.x version; the four operational documents (`actions`, `causal`, `collectors`,
-  `ownership`) load non-empty. (The operational documents still declare `version: 0.2.0` inside:
-  they are byte-identical to 0.2.0, and the bundle digest, not that field, ties them to the pin.)
+  is a 0.4.x version; the four operational documents (`actions`, `causal`, `collectors`,
+  `ownership`) load non-empty. (The `version` field inside an operational document is not read: the
+  bundle digest, not that field, ties the documents to the pin.)
   `ksre.bundle.published_digest()` and `check()` and `ksre.verdicts` only read packaged files; no
   network, no subprocess, no write.
 - Installed commit (exit code 3, one static `startup-error` line): the installed `ksre` distribution's
@@ -1561,7 +1673,9 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   `bundle_digest`, or the tag or the manifest does not exist. For an `unreleased-commit` pin it
   exits 1 when the ontology repository has published a GitHub release or tag at or above the pin's
   minor line (the version with the pin's major and minor and patch 0, never below the minimum); the
-  fix is to move the pin to the published release and its published bundle digest. Exit 0 otherwise; a fact that cannot be
+  fix is to move the pin to the published release and its published bundle digest. It also exits 1
+  when the `contract-manifest.json` at the pinned `git_commit` does not exist or publishes a digest other
+  than the pinned `bundle_digest`. Exit 0 otherwise; a fact that cannot be
   fetched is a warning with exit 0, and a definite mismatch in another fact still fails. The
   default-branch `pyproject.toml` version is not a signal (the default branch can run ahead of the
   last release).
@@ -1578,21 +1692,19 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   (telemetry fields, `ownership_observation` other than `parent_reference`, free text): they are
   observation, not command arguments, and a harness must never build a command from them. A harness
   that did would not be protected by this service.
-- `check_action` and `plan_diagnostics` never emit `escalate`. The 0.3.0 vocabulary has no
-  violation category for "the deterministic checks hold and human approval is required", and a
-  result with a non-`pass` verdict must name a known violation code (rule R7). The
-  approval-required path (the evaluator's `requires_approval`) therefore fails closed as a missing
-  precondition (`block` / `repair`), and harnesses read `details.requires_human_approval` to learn
-  that approval is what is missing. Open question for the ontology: a category (or a documented
-  use of `escalate` without a violation) for "approval required". `check_config` does emit
-  `escalate` when a pinned config-invariant rule's own verdict for the gate is `escalate` (minimum
-  ISR equal to the replication factor, and unclean leader election) and the claim is `cited`.
-  `unverified` combined with `escalate` is rejected. The result schema still allows all four
-  verdicts.
-- A precondition that was OBSERVED to fail (evaluator status `blocked_precondition`, rule
-  `precondition-failed`) is reported with the category `missing-precondition` and claim status
-  `unverified`, because the 0.3.0 vocabulary has no category for an evaluated, failed precondition
-  and its payload check requires `unverified` for that category. Open question for the ontology.
+- `plan_diagnostics` never emits `escalate`. `check_action` emits it only as `approval-required`
+  (section 5.2): the ontology 0.4.0 vocabulary has that category, and its payload check requires
+  `observed` for it. The service takes no approval record and cannot verify an approval; the harness owns
+  it. `check_config` emits `escalate` when a pinned config-invariant rule's own verdict for the gate is
+  `escalate` (minimum ISR equal to the replication factor, and unclean leader election) and the claim is
+  `cited`. `unverified` combined with `escalate` is rejected.
+- Stricter than the ontology on purpose, each a fail-closed answer where the ontology could pass or
+  escalate: a bound action without `target.kafka_cluster` is refused (stage 9c); evidence whose owner chain
+  is not the one the ownership model declares is `ownership-unresolved` before any evaluation (5.1, step
+  B2; for example a broker Pod whose stated parent is a StrimziPodSet, because the model declares the
+  KafkaNodePool as the parent of a broker Pod); a stated reconciler is compared exactly, without the
+  trimming of the 0.4.0 resolver; and an `escalate` is reported only when the service's own counts are
+  zero, whatever the evaluator's status says.
 - The verifier mints the ontology ownership clearance itself (5.2) after a consistent, fresh
   resolution with no violated invariant. That is a deliberate deviation from how the ontology package
   expects clearances to be produced and needs the ontology owner's sign-off.
@@ -1600,18 +1712,19 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
   the verdict (ontology rule R10); `details.ownership.owner` names the owning custom resource. The
   envelope wraps the ontology payload because that payload is a closed object that cannot carry
   tool-specific fields.
-- Ownership-redirect coverage of operator-managed StatefulSets is not provided: the pinned
-  ontology registers no StatefulSet or StrimziPodSet, so those kinds fail closed as
-  `unregistered-resource` with no redirect. No local ontology data is added.
+- `check_command` and `check_manifest` decide ownership of StatefulSet and StrimziPodSet workloads only
+  (5.1.1). A mutating command on another registered kind (a broker PVC, a Kafka custom resource) is not an
+  ownership question for `check_command`, although the ontology's `operation_rule` has an answer for it;
+  `check_action` is the tool for those. `kubectl apply -f` and `kubectl replace -f` name no resource on the
+  command line, so their workload is seen only by `check_manifest`. Without
+  `context.ownership_observation` a StatefulSet is never redirected (`ownership-unresolved`) and a
+  StrimziPodSet redirect is withheld.
 - For the operator CA Secret the resolver reports `canonical_mutation_path: "gitops_commit"`
   although the model declares `forbidden` for that resource; the value is relayed unchanged.
-- Evidence is caller supplied and not authenticated (P8). In particular the ontology facts at the
-  pinned commit carry no binding between a broker pod and its Kafka cluster, so the verifier cannot
-  detect ISR evidence taken from another Kafka cluster in the same namespace when the caller also
-  names that cluster in the target (`target.kafka_cluster`). The ownership fact shape has no Kafka
-  cluster member, and the model links a broker pod only to its KafkaNodePool, so no check is added and
-  no name-prefix heuristic is used. The chain check (5.1, step B2) closes the neighbouring gap of a
-  parent that is not the modelled one.
+- Evidence is caller supplied and not authenticated (P8). The cluster binding of 5.2 detects evidence
+  that says it is of another Kafka cluster, or does not say; it cannot detect a collector that labels a
+  fact with the wrong cluster. The chain check (5.1, step B2) closes the neighbouring gap of a parent
+  that is not the modelled one.
 - The deadline is enforced by abandoning a worker thread (threads cannot be killed). A timed-out
   evaluation can never write a result, but its thread runs to completion in the background.
 - The pinned ontology commit ships drift-check templates and reference probes for this service;

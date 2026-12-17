@@ -798,7 +798,7 @@ CASES = load_suite()["cases"]
 
 def test_every_result_of_the_shared_corpus_survives_a_round_trip_through_evaluate_risk(live):
     seven = Verifier(clock=fixed_clock(MOMENT))
-    assert len(CASES) == 248
+    assert len(CASES) == 276
     rejected, asked, passes = [], 0, 0
     for case in CASES:
         original = seven.evaluate(case["tool"], expand(case["arguments"], MOMENT))

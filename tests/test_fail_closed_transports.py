@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from fixture_support import MARKERS, assert_envelope_sane, base_args, rule_names
+from fixture_support import MARKERS, assert_envelope_sane, base_args, case_by_id, categories, expand, rule_names
 from ksre_verifier.core import canonical_json
 from support_verifier import with_gate
 from transport_harness import HttpServer, RawStdio, launcher_command
@@ -16,9 +16,19 @@ EXPECTED = {
     # mode: (HTTP status, {gate: (verdict, quarantined)}, verifier rule names, logged category names, failure_mode)
     "slow": (504, {"tool-execution": ("block", False), "proposal": ("repair", True)}, ["evaluation-timeout"], ["verifier-failure"], "timeout"),
     "raise": (500, {"tool-execution": ("block", False), "proposal": ("repair", True)}, ["evaluation-error"], ["verifier-failure"], "malformed-reply"),
-    # requires_approval from the evaluator: never escalate; a missing precondition (block / repair), HTTP 200.
-    "escalate": (200, {"tool-execution": ("block", False), "proposal": ("repair", False)}, ["human-approval-required"], ["missing-precondition"], None),
+    # requires_approval with every deterministic precondition holding: approval-required, escalate on both gates, HTTP 200.
+    "escalate": (200, {"tool-execution": ("escalate", False), "proposal": ("escalate", False)}, ["human-approval-required"], ["approval-required"], None),
+    # requires_approval beside an unverified check: never an approval; a missing precondition (block / repair), HTTP 200.
+    "approval-unmet": (200, {"tool-execution": ("block", False), "proposal": ("repair", False)}, ["missing-precondition"], ["missing-precondition"], None),
 }
+#: Modes whose request is ``delete-broker-pvc`` (KSV1-CA-030), an action whose model requires human approval.
+APPROVAL_MODES = ("escalate", "approval-unmet")
+
+
+def request_args(mode, gate):
+    now = datetime.now(timezone.utc)
+    args = expand(case_by_id("KSV1-CA-030")["arguments"], now) if mode in APPROVAL_MODES else base_args(now)
+    return with_gate(args, gate)
 
 
 @pytest.fixture(scope="module", params=sorted(EXPECTED))
@@ -32,7 +42,7 @@ def run(request, tmp_path_factory):
         stdio.initialize()
         out = {"mode": mode, "http": {}, "stdio": {}}
         for gate in ("tool-execution", "proposal"):
-            args = with_gate(base_args(datetime.now(timezone.utc)), gate)
+            args = request_args(mode, gate)
             status, headers, body = http.post_json("/v1/check-action", args)
             out["http"][gate] = (status, json.loads(body), body)
             reply = stdio.call("check_action", args)
@@ -63,8 +73,12 @@ def test_envelopes_are_identical_and_correct(run, gate):
     assert rule_names(mcp_env) == rules
     assert result.get("failure_mode") == failure_mode
     assert mcp_env["grants_write_authority"] is False
-    assert mcp_env["details"]["requires_human_approval"] is (run["mode"] == "escalate")
-    assert result["claim_status"] == "unverified" and result["verdict"] != "escalate"
+    assert categories(mcp_env) == EXPECTED[run["mode"]][3]
+    escalated = run["mode"] == "escalate"
+    assert mcp_env["details"]["requires_human_approval"] is escalated
+    assert (result["verdict"] == "escalate") is escalated
+    assert result["claim_status"] == ("observed" if escalated else "unverified")
+    assert result["deterministic_verdict"] == result["verdict"]
 
 
 def test_no_marker_anywhere_and_log_lines_present(run):

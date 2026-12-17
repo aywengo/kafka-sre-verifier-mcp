@@ -30,6 +30,18 @@ OTHER_DIGEST = "sha256:" + "fedcba9876543210" * 4
 RELEASE = {"package": "ksre", "repository": "https://github.com/o/r", "version": "0.3.0", "git_commit": COMMIT,
            "release_tag": "v0.3.0", "bundle_digest": DIGEST, "pin_status": "release"}
 GOOD = script.ReleaseFacts(COMMIT, DIGEST)
+RELEASE_TAG = "v0.4.0"
+
+
+def packaged_release_pin(monkeypatch, tmp_path):
+    """The packaged pin rewritten as a release pin (``RELEASE_TAG``) in a temporary pin file the script reads.
+
+    The packaged pin is an unreleased commit; the release path of ``main`` is exercised with this copy."""
+    pin = {**load_pin(), "pin_status": "release", "release_tag": RELEASE_TAG}
+    pin_file = tmp_path / "ontology_pin.json"
+    pin_file.write_text(json.dumps(pin), encoding="utf-8")
+    monkeypatch.setattr(script, "PIN_PATH", pin_file)
+    return pin
 
 
 def test_script_reads_the_same_minimum_and_pin_as_the_package():
@@ -240,9 +252,9 @@ def test_a_missing_tag_or_manifest_fails(facts, expected):
     ("/contents/", 404, 1), ("/commits/", 404, 1), ("/commits/", 422, 1),
     ("/contents/", 403, 0), ("/contents/", 500, 0), ("/commits/", 403, 0), ("/commits/", 500, 0),
 ])
-def test_main_exit_code_for_an_http_error(monkeypatch, capsys, marker, code, exit_code):
+def test_main_exit_code_for_an_http_error(monkeypatch, capsys, tmp_path, marker, code, exit_code):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    pin = load_pin()
+    pin = packaged_release_pin(monkeypatch, tmp_path)
     manifest = base64.b64encode(json.dumps({"digest": pin["bundle_digest"]}).encode()).decode()
 
     def fake_open(request, timeout):
@@ -391,9 +403,10 @@ class Response(io.BytesIO):
         return False
 
 
-def _serve(monkeypatch, commit_sha=COMMIT, digest=None, releases=None):
+def _serve(monkeypatch, tmp_path, commit_sha=None, digest=None, releases=None):
     """Fake request opener serving a published release of the packaged pin; returns the list of (url, Authorization) seen."""
-    pin = load_pin()
+    pin = packaged_release_pin(monkeypatch, tmp_path)
+    commit_sha = pin["git_commit"] if commit_sha is None else commit_sha
     digest = pin["bundle_digest"] if digest is None else digest
     releases = [{"tag_name": pin["release_tag"], "draft": False, "prerelease": False}] if releases is None else releases
     seen = []
@@ -413,46 +426,46 @@ def _serve(monkeypatch, commit_sha=COMMIT, digest=None, releases=None):
     return seen
 
 
-def test_main_verifies_the_packaged_release_pin(monkeypatch, capsys):
+def test_main_verifies_the_packaged_release_pin(monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    seen = _serve(monkeypatch)
+    seen = _serve(monkeypatch, tmp_path)
     assert script.main() == 0
     out = capsys.readouterr()
-    assert out.out.startswith("ok:") and "release v0.3.0 at 0.3.0" in out.out and out.err == ""
+    assert out.out.startswith("ok:") and f"release {RELEASE_TAG} at 0.4.0" in out.out and out.err == ""
     pin = load_pin()
     assert [url for url, _ in seen] == [
         "https://api.github.com/repos/aywengo/kafka-sre-ontology/releases?per_page=100&page=1",
-        f"https://api.github.com/repos/aywengo/kafka-sre-ontology/commits/tags/{pin['release_tag']}",
+        f"https://api.github.com/repos/aywengo/kafka-sre-ontology/commits/tags/{RELEASE_TAG}",
         f"https://api.github.com/repos/aywengo/kafka-sre-ontology/contents/contract-manifest.json?ref={pin['git_commit']}",
     ]
 
 
-def test_main_fails_when_the_tag_resolves_to_a_different_commit(monkeypatch, capsys):
+def test_main_fails_when_the_tag_resolves_to_a_different_commit(monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    _serve(monkeypatch, commit_sha=OTHER_COMMIT)
+    _serve(monkeypatch, tmp_path, commit_sha=OTHER_COMMIT)
     assert script.main() == 1
     err = capsys.readouterr().err
     assert err.startswith("FAIL:") and OTHER_COMMIT in err
 
 
-def test_main_fails_when_the_published_digest_differs(monkeypatch, capsys):
+def test_main_fails_when_the_published_digest_differs(monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    _serve(monkeypatch, digest=OTHER_DIGEST)
+    _serve(monkeypatch, tmp_path, digest=OTHER_DIGEST)
     assert script.main() == 1
     assert OTHER_DIGEST in capsys.readouterr().err
 
 
-def test_main_fails_when_the_tag_is_not_a_published_release(monkeypatch, capsys):
+def test_main_fails_when_the_tag_is_not_a_published_release(monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    _serve(monkeypatch, releases=[{"tag_name": "v0.3.0", "draft": True}])
+    _serve(monkeypatch, tmp_path, releases=[{"tag_name": RELEASE_TAG, "draft": True}])
     assert script.main() == 1
     assert "not a published release" in capsys.readouterr().err
 
 
-def test_token_is_sent_to_the_api_only_and_never_printed(monkeypatch, capsys):
+def test_token_is_sent_to_the_api_only_and_never_printed(monkeypatch, capsys, tmp_path):
     token = "KSRE-SYNTHETIC-SECRET-MARKER-07"
     monkeypatch.setenv("GITHUB_TOKEN", token)
-    seen = _serve(monkeypatch)
+    seen = _serve(monkeypatch, tmp_path)
     assert script.main() == 0
     out = capsys.readouterr()
     assert token not in out.out and token not in out.err
@@ -471,21 +484,85 @@ def test_main_is_a_warning_not_a_failure_when_offline(monkeypatch, capsys):
     assert "warning" in capsys.readouterr().out
 
 
-def test_main_for_an_unreleased_pin_fetches_exactly_the_two_lists(monkeypatch, capsys, tmp_path):
-    pin_file = tmp_path / "ontology_pin.json"
-    pin_file.write_text(json.dumps({**load_pin(), "pin_status": "unreleased-commit", "release_tag": None}), encoding="utf-8")
-    monkeypatch.setattr(script, "PIN_PATH", pin_file)
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+def _serve_unreleased(monkeypatch, digest=None, manifest_status=None, releases=b"[]", tags=b"[]"):
+    """Fake opener for the packaged (unreleased-commit) pin: the two lists and the manifest at the pinned commit."""
+    pin = load_pin()
+    assert pin["pin_status"] == "unreleased-commit" and pin["release_tag"] is None
+    digest = pin["bundle_digest"] if digest is None else digest
     seen = []
 
     def fake_urlopen(request, timeout):
-        seen.append(request.full_url)
-        return Response(b"[]")
+        url = request.full_url
+        seen.append(url)
+        if "/releases?" in url:
+            return Response(releases)
+        if "/tags?" in url:
+            return Response(tags)
+        if "/contents/contract-manifest.json" in url:
+            if manifest_status is not None:
+                raise _http(manifest_status)
+            return Response(json.dumps({"content": base64.b64encode(json.dumps({"digest": digest}).encode()).decode()}).encode())
+        raise AssertionError(f"unexpected URL {url}")
 
     monkeypatch.setattr(script, "_open", fake_urlopen)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    return seen
+
+
+def test_main_for_the_packaged_unreleased_pin_fetches_the_two_lists_and_the_manifest_at_the_pinned_commit(monkeypatch, capsys):
+    seen = _serve_unreleased(monkeypatch)
+    pin = load_pin()
     assert script.main() == 0
-    assert capsys.readouterr().out.startswith("ok:")
-    assert [u.split("/repos/aywengo/kafka-sre-ontology/")[1] for u in seen] == ["releases?per_page=100&page=1", "tags?per_page=100&page=1"]
+    out = capsys.readouterr().out
+    assert out.startswith("ok:") and pin["git_commit"] in out and pin["bundle_digest"] in out
+    assert [u.split("/repos/aywengo/kafka-sre-ontology/")[1] for u in seen] == [
+        "releases?per_page=100&page=1", "tags?per_page=100&page=1",
+        f"contents/contract-manifest.json?ref={pin['git_commit']}",
+    ]
+    assert not any("/commits/tags/" in u for u in seen)  # an unreleased commit has no tag to resolve
+
+
+def test_main_fails_for_an_unreleased_pin_whose_commit_publishes_another_digest(monkeypatch, capsys):
+    _serve_unreleased(monkeypatch, digest=OTHER_DIGEST)
+    assert script.main() == 1
+    err = capsys.readouterr().err
+    assert err.startswith("FAIL:") and OTHER_DIGEST in err and load_pin()["bundle_digest"] in err
+
+
+def test_main_fails_for_an_unreleased_pin_whose_commit_publishes_no_manifest(monkeypatch, capsys):
+    _serve_unreleased(monkeypatch, manifest_status=404)
+    assert script.main() == 1
+    assert "no contract-manifest.json" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_main_warns_for_an_unreleased_pin_whose_manifest_cannot_be_read(monkeypatch, capsys, status):
+    _serve_unreleased(monkeypatch, manifest_status=status)
+    assert script.main() == 0
+    assert capsys.readouterr().out.startswith("warning:")
+
+
+@pytest.mark.parametrize("releases,tags", [
+    (json.dumps([{"tag_name": "v0.4.0"}]).encode(), b"[]"), (b"[]", json.dumps([{"name": "v0.4.1"}]).encode()),
+])
+def test_main_fails_for_the_packaged_unreleased_pin_once_its_line_is_published(monkeypatch, capsys, releases, tags):
+    """The pin must then move to the published release; a matching digest at the commit does not excuse it."""
+    _serve_unreleased(monkeypatch, releases=releases, tags=tags)
+    assert script.main() == 1
+    assert "Move the pin to the published release" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("facts,code,text", [
+    (script.ReleaseFacts(None, DIGEST), 0, "ok:"),
+    (script.ReleaseFacts(None, OTHER_DIGEST), 1, OTHER_DIGEST),
+    (script.ReleaseFacts(None, script.NOT_FOUND), 1, "no contract-manifest.json"),
+    (script.ReleaseFacts(None, None), 0, "warning:"),
+    (None, 0, "ok:"),
+])
+def test_decide_for_an_unreleased_pin_checks_the_digest_published_at_the_commit(facts, code, text):
+    pin = {**RELEASE, "version": "0.4.0", "pin_status": "unreleased-commit", "release_tag": None}
+    outcome = script.decide(pin, "0.4.0", [], [], (), facts)
+    assert outcome.code == code and text in outcome.message
 
 
 @pytest.mark.parametrize("tag", [

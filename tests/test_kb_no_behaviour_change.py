@@ -34,7 +34,7 @@ def with_kb(request) -> Verifier:
 
 
 def test_the_guard_covers_every_pre_existing_case():
-    assert len(CASES) == 219
+    assert len(CASES) == 247
     assert {c["tool"] for c in CASES} >= {"check_action", "plan_diagnostics", "check_config", "check_manifest", "check_command"}
 
 

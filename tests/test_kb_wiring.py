@@ -245,7 +245,7 @@ def test_the_input_rules_of_lookup_fact_frames():
         {"api_version": "1", "component": "argocd", "version": "v3.6.1", "limit": 50},
         {"api_version": "1", "config_key": "min.insync.replicas"},
         {"api_version": "1", "symptom": "ksre:symptom/urp-spike", "limit": 1},
-        {"api_version": "1", "config_key": "a", "expected_kb_manifest_sha256": "f" * 64, "expected_ontology_version": "0.3.0"},
+        {"api_version": "1", "config_key": "a", "expected_kb_manifest_sha256": "f" * 64, "expected_ontology_version": "0.4.0"},
     ]
     bad = [
         {"api_version": "1"},

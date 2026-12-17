@@ -68,7 +68,7 @@ def test_mutated_requests_fail_closed():
     verifier = Verifier()
     now = datetime.now(timezone.utc)
     seeds = [expand(case_by_id(i)["arguments"], now) for i in ("KSV1-CA-001", "KSV1-CA-010", "KSV1-CA-020", "KSV1-CA-030", "KSV1-CA-016")]
-    seeds.append({"api_version": "1", "symptom": "ksre:symptom/urp-spike", "expected_ontology_version": "0.3.0"})
+    seeds.append({"api_version": "1", "symptom": "ksre:symptom/urp-spike", "expected_ontology_version": "0.4.0"})
     invalid = 0
     for n in range(600):
         seed = seeds[n % len(seeds)]

@@ -12,8 +12,8 @@ this exact file against either transport; a runner in any language needs only th
 {
   "suite": "ksre-verifier-fixtures",
   "api_version": "1",
-  "ontology_version": "0.3.0",
-  "bundle_digest": "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a",
+  "ontology_version": "0.4.0",
+  "bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232",
   "time_tokens": "...",
   "cases": [
     {
@@ -44,7 +44,7 @@ this exact file against either transport; a runner in any language needs only th
   (`"tool-execution"` by default, or `"proposal"`). `plan_diagnostics`, `lookup_fact_frames` and `lookup_kb` are always proposals and
   take no `gate_context`.
 - The envelope is `{api_version, tool, result, details, ontology, grants_write_authority}`;
-  `result` is exactly one ontology verdict payload (`ksre.verdicts`, ontology 0.3.0). Every
+  `result` is exactly one ontology verdict payload (`ksre.verdicts`, ontology 0.4.0). Every
   `expect` key below is compared with `result` unless stated otherwise.
 - `expect.verdict` (required): compared with BOTH `result.verdict` and `result.deterministic_verdict`.
 - `expect.violation_codes` (required): the exact ordered list of full violation ids
@@ -112,6 +112,6 @@ is a `block` that is `cited`. The `SEC` cases `KSV1-SEC-029` to `KSV1-SEC-031` c
 
 Cases that depend on a transport or an injected evaluator are tested separately: unparsable HTTP
 bodies, duplicate keys, wrong method or content type, oversize bodies, `Host` header checks,
-malformed MCP frames, `timeout` and `malformed-reply` failure results, and an evaluator that reports `requires_approval`. The equality of `expected_bundle_digest` / `expected_ontology_version` with the pin is tested outside this file, with the pin values read at test time.
+malformed MCP frames, `timeout` and `malformed-reply` failure results, and an evaluator that reports `requires_approval` (the `approval-required` escalate, which the pinned ontology data cannot reach end to end). The equality of `expected_bundle_digest` / `expected_ontology_version` with the pin is tested outside this file, with the pin values read at test time.
 Lookups against a loaded bundle or overlay need local directories, so they are tested in `tests/` on both transports with synthetic fixtures.
-The shared suite still has 248 cases and none for `evaluate_risk`, because its judge-dependent outcomes need a scripted judge; they are covered by the repository's own tests.
+The shared suite has 276 cases and none for `evaluate_risk`, because its judge-dependent outcomes need a scripted judge; they are covered by the repository's own tests.

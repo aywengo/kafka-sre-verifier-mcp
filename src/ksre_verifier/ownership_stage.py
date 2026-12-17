@@ -21,6 +21,7 @@ MISSING_REASONS = frozenset(
         "missing_gitops_application",
         "missing_parent_reference",
         "missing_parent_cr_evidence",
+        "missing_reconciler_evidence",
     }
 )
 STALE_REASON = "evidence_stale"
@@ -120,8 +121,9 @@ def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
     Returns the sanitised path of the first inconsistent value, or ``None``. The chain is walked from the
     facts about the request target that name a ``parent_reference`` through every fact matched as a parent,
     and onwards while those state a ``parent_reference`` of their own (facts of no chain are not looked at).
-    At each level the parent kind must be that of the model parent and its api group, when present, must
-    be the model parent's (an absent group is accepted); for the request target its cluster and namespace
+    At each level the parent kind must be that of the model parent, or of a registered alternative parent
+    (``Ontology.parents_of``: a StrimziPodSet is owned by a KafkaNodePool or by the Kafka custom resource), and
+    its api group, when present, must be that parent's (an absent group is accepted); for the request target its cluster and namespace
     must be absent or the request target's (a parent the model puts in a GitOps tier is not tied to the
     workload namespace); and a fact about the parent that names ``owned_live_resource`` must name exactly
     the model parent. A fact about the target must have a model parent; a parent fact about a resource
@@ -152,10 +154,13 @@ def _chain_mismatch(ctx: Context, evidence: list[dict[str, Any]]) -> str | None:
         resource = _model_resource(ctx, fact, observation)
         if resource is None and index not in about_target:
             continue
-        parent = ont.resources.get(resource.parent) if resource is not None and resource.parent else None
-        if parent is None:
+        # The model parent, or a registered alternative (a StrimziPodSet is owned by a KafkaNodePool or by the
+        # Kafka custom resource): the first accepted parent of the referenced kind.
+        accepted = ont.parents_of(resource)
+        if not accepted:
             return f"{base}/parent_reference"
-        if reference["kind"].casefold() != parent.kind.casefold():
+        parent = next((p for p in accepted if p.kind.casefold() == reference["kind"].casefold()), None)
+        if parent is None:
             return f"{base}/parent_reference/kind"
         # An absent group is a wildcard (the ontology resolver treats it so, and a collector may omit it);
         # a present one must be the model parent's.
@@ -228,7 +233,11 @@ def _fill_parent_groups(ctx: Context, facts: list[dict[str, Any]]) -> None:
         if not isinstance(reference, dict) or "api_group" in reference:
             continue
         resource = _model_resource(ctx, fact, observation)
-        parent = ont.resources.get(resource.parent) if resource is not None and resource.parent else None
+        kind = reference.get("kind")
+        parent = next(
+            (p for p in ont.parents_of(resource) if isinstance(kind, str) and p.kind.casefold() == kind.casefold()),
+            None,
+        )
         if parent is not None:
             reference["api_group"] = parent.group
 

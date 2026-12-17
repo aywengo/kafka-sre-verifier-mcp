@@ -58,8 +58,10 @@ def test_every_typed_telemetry_field_is_in_a_group_or_listed_as_single_represent
 
 
 def test_binding_keys_are_the_untyped_ones():
+    """Only ``kafka_cluster`` is typed (a Kubernetes name, ontology 0.4.0 cluster binding); it is not telemetry."""
     for group in telemetry.BINDING_GROUPS:
-        assert not set(group.keys) & set(FACT)
+        assert set(group.keys) & set(FACT) <= {"kafka_cluster"}
+    assert "kafka_cluster" in FACT and "kafka_cluster" in telemetry.NON_TELEMETRY_FIELDS
 
 
 def test_every_name_of_the_table_is_read_by_the_pinned_evaluator():
@@ -447,6 +449,8 @@ def _with(*extra):
     for item in extra:
         item = copy.deepcopy(item)
         item["target"] = {**ref["target"], **item.get("target", {})}
+        # Evidence is bound to one Kafka cluster (ontology 0.4.0): an extra fact says which cluster it is about.
+        item.setdefault("kafka_cluster", args["target"]["kafka_cluster"])
         item["observed_at"] = ref["observed_at"]
         item.setdefault("max_age_seconds", 300)
         args["evidence"].append(item)
@@ -558,9 +562,10 @@ def test_a_large_request_with_many_facts_is_evaluated_twice_well_inside_a_second
         extra = copy.deepcopy(ref)
         extra["id"] = f"ksre:fact/bulk-{i}"
         extra["target"]["name"] = f"example-cluster-broker-{i + 1}"
+        extra["kafka_cluster"] = args["target"]["kafka_cluster"]
         extra.pop("phase")
         extra["pod_phase"] = "Running"  # a spelling only the canonical form makes explicit: forces the second evaluation
-        extra["evidence_ref"] = {"collector_id": HEALTH, "ref": "r" * 3900}
+        extra["evidence_ref"] = {"collector_id": HEALTH, "ref": "r" * 3850}
         args["evidence"].append(extra)
     size = len(json.dumps(args))
     assert 200_000 < size < 262_144
@@ -640,7 +645,8 @@ def test_a_fact_of_an_unregistered_kind_is_not_checked(verifier):
     args = base_args(datetime.now(timezone.utc))
     extra = copy.deepcopy(args["evidence"][2])
     extra["id"] = "ksre:fact/other-kind"
-    extra["target"].update(kind="StatefulSet", api_group="apps", name="example-cluster-sts")
+    extra["target"].update(kind="Deployment", api_group="apps", name="example-cluster-exporter")
+    extra["kafka_cluster"] = args["target"]["kafka_cluster"]
     args["evidence"].append(extra)
     assert verifier.evaluate("check_action", args)["result"]["verdict"] == "pass"
 
