@@ -220,6 +220,32 @@ def test_a_malformed_cluster_binding_is_a_malformed_payload(gate, path):
     assert rule_names(env) == ["malformed-payload"]
 
 
+# --- the declaration the binding comes from (the ontology's tests/test_target_binding_validation.py) ---------------
+
+
+def test_the_pinned_declaration_of_the_cluster_binding():
+    """The shipped ``target_binding.cluster_identity`` and identity telemetry, as the ontology's own test states them."""
+    from ksre_verifier.core import ISR_COLLECTOR
+    from ksre_verifier.ontology import get_ontology
+
+    ont = get_ontology()
+    by_id = {a["id"]: a for a in ont.document("actions")["actions"]}
+    assert by_id[RESTART]["target_binding"]["cluster_identity"] == {
+        "label": "strimzi.io/cluster",
+        "fallback": "owner-chain",
+        "identity_collector": OWN,
+        "bound_collectors": [ISR, BROKER, OWN],
+    }
+    bound = [i for i, a in by_id.items() if "target_binding" in a]
+    assert bound == [RESTART] and OWN in by_id[RESTART]["required_collectors"]
+    assert OWN in ont.actions[RESTART].required_collectors
+    # Stage 9c (the request must name the cluster) covers every action that declares a binding.
+    assert ISR_COLLECTOR == ISR and all(ISR in by_id[i]["required_collectors"] for i in bound)
+    collectors = {c["id"]: c for c in ont.document("collectors")["collectors"]}
+    emitting = [i for i, c in collectors.items() if "ksre:telemetry/kafka-cluster-identity" in c["emits_telemetry_types"]]
+    assert sorted(emitting) == sorted([BROKER, OWN, ISR])
+
+
 # --- parity with the ontology's conformance cases ------------------------------------------------------------------
 
 

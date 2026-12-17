@@ -121,6 +121,90 @@ def test_check_action_answers_an_evaluator_result_as_the_ontology_does(case):
         assert env["details"]["missing_collectors"] == [] and env["details"]["stale_collectors"] == []
 
 
+# --- the mapping table of the ontology's own tests (tests/test_action_verdict.py, ROWS) ------------------------------
+
+OBSERVED_BASIS = "observed-evidence"
+#: (status, failure_basis, unverified checks, short codes, tool-execution verdict, proposal verdict, claim status).
+#: The claim status of an ownership violation is not stated by the ontology (``None`` there); this service says ``observed``.
+ROWS = [
+    ("ready_for_execution", "", [], [], "pass", "pass", "observed"),
+    ("requires_approval", "", [], ["approval-required"], "escalate", "escalate", "observed"),
+    ("approval_mismatch", "", [], ["approval-required"], "escalate", "escalate", "observed"),
+    ("approval_expired", "", [], ["approval-required"], "escalate", "escalate", "observed"),
+    ("blocked_precondition", OBSERVED_BASIS, [], ["precondition-failed"], "block", "repair", "observed"),
+    ("blocked_precondition", OBSERVED_BASIS, ["u"], ["missing-precondition", "precondition-failed"], "block", "repair", "unverified"),
+    ("blocked_precondition", "target-shape", [], ["missing-precondition"], "block", "repair", "unverified"),
+    ("blocked_precondition", "ownership-invariant", [], ["ownership-violation"], "block", "block", None),
+    ("blocked_precondition", "", [], ["missing-precondition"], "block", "repair", "unverified"),
+    ("blocked_precondition", "something-else", [], ["missing-precondition"], "block", "repair", "unverified"),
+    ("blocked_by_ownership", "", [], ["ownership-violation"], "block", "block", None),
+    ("preconditions_unmet", "", [], ["missing-precondition"], "block", "repair", "unverified"),
+    ("pending_gateway_verification", "", [], ["missing-precondition"], "block", "repair", "unverified"),
+    ("pending_verification", "", [], ["missing-precondition"], "block", "repair", "unverified"),
+    ("some-future-status", "", [], ["missing-precondition"], "block", "repair", "unverified"),
+    ("", "", [], ["missing-precondition"], "block", "repair", "unverified"),
+]
+#: Statuses this service does not understand. The ontology answers them as a missing precondition; this service
+#: fails closed as an evaluation error (never a pass, never an escalate), which is at least as strict.
+UNKNOWN_STATUSES = ("pending_verification", "some-future-status", "")
+PVC = "ksre:action/delete-broker-pvc"
+
+
+def synthetic(status, basis, unverified):
+    from support_verifier import pvc_result
+
+    failed = ["A precondition did not hold"] if basis == OBSERVED_BASIS else []
+    return pvc_result(status, failure_basis=basis, unverified_checks=list(unverified), failed_preconditions=failed)
+
+
+@pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
+@pytest.mark.parametrize("row", ROWS, ids=[f"{r[0] or 'empty'}-{r[1] or 'nobasis'}-{len(r[2])}" for r in ROWS])
+def test_every_row_of_the_ontology_mapping(row, gate):
+    status, basis, unverified, short, on_execution, on_proposal, claim = row
+    evaluation = synthetic(status, basis, unverified)
+    want_verdict = on_execution if gate == "tool-execution" else on_proposal
+    want_codes = [CATEGORY + c for c in short]
+    # The row is the ontology's: the installed helper says the same.
+    reference = actions.action_verdict(evaluation, gate, bundle_digest=pinned_digest())
+    assert (reference["verdict"], [v["code"] for v in reference["violations"]], reference.get("claim_status")) == (
+        want_verdict, want_codes, claim)
+    payload = results.action_outcome(gate, evaluation, [], PVC)
+    if want_verdict == "pass":
+        assert payload is None
+    else:
+        assert (payload["verdict"], [v["code"] for v in payload["violations"]], payload["claim_status"]) == (
+            want_verdict, want_codes, claim or "observed")
+    env = verifier_with(resolve=lambda *a, **k: resolved_ok(), evaluate=lambda *a, **k: evaluation).evaluate(
+        "check_action", with_gate(args_for(REQUEST_FOR[PVC]), gate))
+    assert_envelope_sane(env, "check_action")
+    result = env["result"]
+    if status in UNKNOWN_STATUSES:
+        assert result["verdict"] == ("block" if gate == "tool-execution" else "repair")
+        assert result["failure_mode"] == "malformed-reply" and result["claim_status"] == "unverified"
+        assert [v["rule"] for v in result["violations"]] == ["verifier:rule/evaluation-error"]
+        return
+    assert (result["verdict"], [v["code"] for v in result["violations"]], result["claim_status"]) == (
+        want_verdict, want_codes, claim or "observed")
+    assert env["details"]["requires_human_approval"] is (want_verdict == "escalate")
+
+
+@pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
+@pytest.mark.parametrize("status", ["requires_approval", "approval_mismatch", "approval_expired", "ready_for_execution"])
+@pytest.mark.parametrize("field", ["failed_preconditions", "missing_preconditions", "unverified_checks"])
+def test_pass_and_approval_required_need_empty_failed_missing_and_unverified_lists(status, field, gate):
+    """The ontology's rule of the same name: a status alone is never a pass or an approval."""
+    from support_verifier import pvc_result
+
+    evaluation = pvc_result(status, **{field: ["x"]})
+    reference = actions.action_verdict(evaluation, gate, bundle_digest=pinned_digest())
+    assert reference["verdict"] not in ("pass", "escalate")
+    env = verifier_with(resolve=lambda *a, **k: resolved_ok(), evaluate=lambda *a, **k: evaluation).evaluate(
+        "check_action", with_gate(args_for(REQUEST_FOR[PVC]), gate))
+    assert_envelope_sane(env, "check_action")
+    assert env["result"]["verdict"] == ("block" if gate == "tool-execution" else "repair")
+    assert env["result"]["claim_status"] == "unverified" and env["details"]["requires_human_approval"] is False
+
+
 @pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
 def test_an_action_the_pinned_model_does_not_know_never_reaches_the_evaluator(gate):
     """The parity file's unknown action is a missing precondition in the ontology and here (rule ``unknown-action``)."""

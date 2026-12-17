@@ -99,6 +99,37 @@ def test_every_case_of_the_fixture_suite_gives_a_clean_schema_valid_record():
     assert tripped == []
 
 
+@pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
+def test_the_0_4_0_action_outcomes_give_a_clean_schema_valid_record(gate):
+    """approval-required (escalate, observed) and precondition-failed (observed) are recorded like any other result."""
+    from support_verifier import args_for, pvc_result, resolved_ok, verifier_with, with_gate
+
+    outcomes = [
+        (pvc_result("requires_approval", verified_preconditions=["p"]), "escalate",
+         ["ksre:violation-category/approval-required"], ["verifier:rule/human-approval-required"], "observed"),
+        (pvc_result("blocked_precondition", failed_preconditions=["f"], failure_basis="observed-evidence"),
+         "block" if gate == "tool-execution" else "repair",
+         ["ksre:violation-category/precondition-failed"], ["verifier:rule/precondition-failed"], "observed"),
+        (pvc_result("blocked_precondition", failed_preconditions=["f"], unverified_checks=["u"],
+                    failure_basis="observed-evidence"),
+         "block" if gate == "tool-execution" else "repair",
+         ["ksre:violation-category/missing-precondition", "ksre:violation-category/precondition-failed"],
+         ["verifier:rule/missing-precondition", "verifier:rule/precondition-failed"], "unverified"),
+    ]
+    for evaluation, verdict, codes, rules, claim in outcomes:
+        arguments = with_gate(args_for("KSV1-CA-030"), gate)
+        verifier = verifier_with(resolve=lambda *a, **k: resolved_ok(), evaluate=lambda *a, **k: evaluation)
+        envelope = verifier.evaluate("check_action", arguments)
+        record = build_record(envelope, arguments, "http", NOW)
+        assert_schema_valid(record)
+        assert list(record) == RECORD_KEYS and record["withheld"] == []
+        assert record["final_verdict"] == record["verifier"]["verdict"] == verdict
+        assert record["verifier"]["codes"] == codes and record["verifier"]["rules"] == rules
+        assert record["verifier"]["claim_status"] == claim and record["verifier"]["failure_mode"] is None
+        assert record["gate"]["context"] == gate
+        assert guarded_line(record)
+
+
 def test_codes_and_rules_are_the_ids_of_the_result():
     arguments = expand(next(c for c in load_suite()["cases"] if c["id"] == "KSV1-SEC-001")["arguments"], NOW)
     record, _ = record_of("check_action", arguments)
