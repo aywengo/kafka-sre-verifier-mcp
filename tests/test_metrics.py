@@ -28,8 +28,8 @@ ALLOWED = {
     "code": m.VIOLATION_CODES | m.REJECTION_CODES | {m.OTHER},
     "failure_mode": m.FAILURE_MODES | {m.OTHER},
     "le": set(m.BUCKET_LABELS),
-    "version": {"0.1.1"},
-    "ontology_version": {"0.3.0"},
+    "version": {"0.2.0"},
+    "ontology_version": {"0.4.0"},
 }
 
 
@@ -79,13 +79,13 @@ def test_the_other_vocabularies():
 
 def test_a_fresh_registry_has_only_build_info():
     types, samples = parse_exposition(Metrics().render())
-    assert len(types) == 6 and [(n, l, v) for n, l, v in samples] == [("ksre_verifier_build_info", {"version": "0.1.1", "ontology_version": "0.3.0"}, 1.0)]
+    assert len(types) == 6 and [(n, l, v) for n, l, v in samples] == [("ksre_verifier_build_info", {"version": "0.2.0", "ontology_version": "0.4.0"}, 1.0)]
 
 
 def test_build_info_values_pass_a_strict_check_or_become_unknown():
     for bad in (MARKER + " x", "a\"b", "a\nb", "", "x" * 65, 5, "-1"):
         assert 'version="unknown",ontology_version="unknown"' in Metrics(version=bad, ontology_version=bad).render()  # type: ignore[arg-type]
-    assert 'version="1.2.3+rc-1",ontology_version="0.3.0"' in Metrics(version="1.2.3+rc-1").render()
+    assert 'version="1.2.3+rc-1",ontology_version="0.4.0"' in Metrics(version="1.2.3+rc-1").render()
 
 
 @pytest.mark.parametrize("text", HOSTILE_TEXT)

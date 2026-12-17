@@ -95,14 +95,20 @@ SINGLE_REPRESENTATION_FIELDS: frozenset[str] = frozenset({
 })
 
 #: Facts that are not telemetry and never part of a group.
-NON_TELEMETRY_FIELDS = frozenset({"target", "observed_at", "max_age_seconds", "evidence_ref", "ownership_observation"})
+#: ``kafka_cluster`` is a binding (which Kafka cluster the fact is about), typed as a Kubernetes name since
+#: ontology 0.4.0 binds evidence to a cluster; it is compared as a binding key below, not as telemetry.
+NON_TELEMETRY_FIELDS = frozenset(
+    {"target", "observed_at", "max_age_seconds", "evidence_ref", "ownership_observation", "kafka_cluster"}
+)
 
 _BINDING_CONTAINERS = ("", "target", "facts", "payload")  # "" is the fact itself
 
 
 @dataclass(frozen=True)
 class BindingGroup:
-    """Untyped keys that the evaluator reads from the fact and from nested ``target``/``facts``/``payload``."""
+    """Keys that the evaluator reads from the fact and from nested ``target``/``facts``/``payload``.
+
+    They are untyped in the request schema, except ``kafka_cluster`` (a Kubernetes name on the fact and on its target)."""
 
     name: str
     keys: tuple[str, ...]

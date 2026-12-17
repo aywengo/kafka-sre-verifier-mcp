@@ -130,7 +130,7 @@ def test_public_library_surface_reexports_the_in_process_api():
         "ontology_version": pin["version"],
         "bundle_digest": pin["bundle_digest"],
     }
-    assert report["ontology_version"] == "0.3.0"
+    assert report["ontology_version"] == "0.4.0"
     assert report["bundle_digest"].startswith("sha256:")
 
 

@@ -72,7 +72,7 @@ def self_check(docs: Mapping[str, Any] | None = None, pin: Mapping[str, Any] | N
     * the ontology's own bundle check finds the installed files identical to its published manifest
       (``ksre.bundle.check()`` returns no problems; its messages are never kept or printed) and the
       manifest digest equals the pinned digest (``ksre.bundle.published_digest()``);
-    * the verdict contract version is a 0.3.x version;
+    * the verdict contract version is a 0.4.x version;
     * the four operational documents load non-empty.
     """
     try:
@@ -92,8 +92,8 @@ def self_check(docs: Mapping[str, Any] | None = None, pin: Mapping[str, Any] | N
         raise StartupError("installed ontology bundle digest differs from the pin")
     if problems:
         raise StartupError("installed ontology files differ from the published bundle")
-    if not isinstance(contract, str) or re.fullmatch(r"0\.3\.(0|[1-9][0-9]*)", contract) is None:
-        raise StartupError("installed ontology verdict contract is not a 0.3.x version")
+    if not isinstance(contract, str) or re.fullmatch(r"0\.4\.(0|[1-9][0-9]*)", contract) is None:
+        raise StartupError("installed ontology verdict contract is not a 0.4.x version")
     loaded = docs if docs is not None else load_documents()
     for name in DOCUMENT_NAMES:
         doc = loaded.get(name)
@@ -172,6 +172,14 @@ def _as_tuple(value: Any) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str))
 
 
+#: Parents the ownership model accepts for a resource besides its ``parent_resource``. A StrimziPodSet is
+#: owned by a KafkaNodePool (the model parent) or directly by the Kafka custom resource; the pinned resolver
+#: follows the observed parent and redirects there (ownership invariant R5).
+ALTERNATIVE_PARENTS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"ksre:resource/broker-strimzipodset": ("ksre:resource/strimzi-kafka-cr",)}
+)
+
+
 def group_key(value: Any) -> str:
     """Api group as the resolver compares it: lower-case, with the empty group and ``core`` equal."""
     text = value.strip().lower() if isinstance(value, str) else ""
@@ -181,10 +189,12 @@ def group_key(value: Any) -> str:
 def reconciler_accepted(resource: "ResourceInfo", stated: Any) -> bool:
     """Whether a STATED ``reconciling_controller`` is acceptable for ``resource``.
 
-    Mirrors the pinned resolver's comparison for the request target: a resource that declares no
+    At least as strict as the pinned resolver's comparison for the request target: a resource that declares no
     ``reconciled_by`` accepts any stated value; otherwise the stated value must equal it exactly (no
-    normalisation, case-sensitive; an empty string is a stated value and does not match). An ABSENT value
-    is never compared (the resolver accepts it), so callers only ask when the key is present.
+    normalisation, case-sensitive; an empty string is a stated value and does not match). The 0.4.0 resolver
+    strips surrounding whitespace before it compares and reads an empty value as no statement; this function
+    does not, so it refuses every value the resolver refuses and the padded and empty spellings as well. An
+    ABSENT value is never compared (the resolver accepts it), so callers only ask when the key is present.
     """
     return resource.reconciled_by is None or stated == resource.reconciled_by
 
@@ -250,6 +260,14 @@ class Ontology:
             return False
         folded = kind.casefold()
         return any(r.kind.casefold() == folded and group_key(r.group) == group_key(api_group) for r in self.resources.values())
+
+    def parents_of(self, resource: "ResourceInfo | None") -> tuple["ResourceInfo", ...]:
+        """The resources the model accepts as the parent of ``resource``: its ``parent_resource`` first, then
+        any registered alternative (``ALTERNATIVE_PARENTS``). Empty when the resource has no parent."""
+        if resource is None:
+            return ()
+        ids = ([resource.parent] if resource.parent else []) + list(ALTERNATIVE_PARENTS.get(resource.id, ()))
+        return tuple(self.resources[i] for i in dict.fromkeys(ids) if i in self.resources)
 
     def is_gitops_resource(self, resource_id: str) -> bool:
         info = self.resources.get(resource_id)

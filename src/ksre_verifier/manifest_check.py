@@ -10,6 +10,7 @@ import fnmatch
 from typing import Any
 
 from . import results
+from . import workload_ownership
 from .config_check import catalogue_findings, invariant_findings, kafka_line
 from .context import Context
 from .envelope import TOOL_CHECK_MANIFEST, build, fail_closed, missing_precondition
@@ -225,11 +226,29 @@ def _operation_applies(operation: dict[str, Any], verb: str, kind: str, group: s
     return True
 
 
+def _workload_findings(ctx: Context, kind: str, group: str, verb: str) -> list[Finding] | None:
+    """The ownership findings of a live mutation of an operator-managed workload, else ``None``.
+
+    ``None`` when the kind is not a workload of the pinned model, the verb only reads, or the ownership model
+    permits the operation: the general ownership rules below then decide.
+    """
+    registered = workload_ownership.workload_kinds(ctx).get(kind.casefold())
+    if registered is None or verb in workload_ownership.READ_VERBS:
+        return None
+    observation = workload_ownership.observation_of(ctx.args.get("context"))
+    return workload_ownership.findings(
+        ctx, workload_ownership.Workload(registered, group), verb, observation, ("manifest", "kind")
+    )
+
+
 def _ownership_findings(ctx: Context, kind: str, group: str, verb: str) -> list[Finding]:
+    workload = _workload_findings(ctx, kind, group, verb)
+    if workload is not None:
+        return workload
     document = ctx.ontology.document("ownership")
     resource = _resource(ctx, kind, group)
     matched = None
-    if resource is not None:
+    if resource is not None and not workload_ownership.is_workload_kind(ctx, kind):
         for invariant in document.get("invariants") or []:
             for operation in invariant.get("prohibited_operations") or []:
                 if isinstance(operation, dict) and _operation_applies(operation, verb, kind, group):
@@ -301,6 +320,15 @@ def check_manifest(ctx: Context) -> dict[str, Any]:
         return missing_precondition(ctx.tool, ctx.gate, "malformed-payload", "/manifest")
     located = _schema_for(api_version, kind)
     if located is None:
+        # No pinned schema (a StrimziPodSet has none). A live mutation of an operator-managed workload is still
+        # an ownership question, and its answer does not depend on the document: report it. Anything else, and
+        # an operation the ownership model permits, fails closed on the unknown schema.
+        if args.get("mutation") != "gitops-commit" and workload_ownership.is_workload_kind(ctx, kind):
+            parsed = _split_api(api_version)
+            verb = args.get("verb") if isinstance(args.get("verb"), str) else "apply"
+            owned = _workload_findings(ctx, kind, parsed[0] if parsed else "", verb)
+            if owned:
+                return finish(TOOL_CHECK_MANIFEST, ctx.gate, owned)
         return fail_closed(ctx.tool, ctx.gate, results.UNKNOWN_SCHEMA, "unknown-manifest-schema", "/manifest")
     schema, root = located
     requested = args.get("kafka_version")

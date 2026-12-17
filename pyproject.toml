@@ -7,7 +7,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    "ksre @ git+https://github.com/aywengo/kafka-sre-ontology@a0c74966ec2e931f410a045b2c2f9f63d95a94c8",
+    "ksre @ git+https://github.com/aywengo/kafka-sre-ontology@97b7c5fec8ea7598efd30608c633089a6e914057",
     "mcp>=1.30.0,<1.31",
     "jsonschema>=4.18,<5",
     "PyYAML>=6,<7",

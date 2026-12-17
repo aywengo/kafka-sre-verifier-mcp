@@ -366,7 +366,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", specifier = ">=4.18,<5" },
-    { name = "ksre", git = "https://github.com/aywengo/kafka-sre-ontology?rev=a0c74966ec2e931f410a045b2c2f9f63d95a94c8" },
+    { name = "ksre", git = "https://github.com/aywengo/kafka-sre-ontology?rev=97b7c5fec8ea7598efd30608c633089a6e914057" },
     { name = "mcp", specifier = ">=1.30.0,<1.31" },
     { name = "pyyaml", specifier = ">=6,<7" },
 ]
@@ -379,8 +379,8 @@ dev = [
 
 [[package]]
 name = "ksre"
-version = "0.3.0"
-source = { git = "https://github.com/aywengo/kafka-sre-ontology?rev=a0c74966ec2e931f410a045b2c2f9f63d95a94c8#a0c74966ec2e931f410a045b2c2f9f63d95a94c8" }
+version = "0.4.0"
+source = { git = "https://github.com/aywengo/kafka-sre-ontology?rev=97b7c5fec8ea7598efd30608c633089a6e914057#97b7c5fec8ea7598efd30608c633089a6e914057" }
 dependencies = [
     { name = "jsonschema" },
     { name = "pyyaml" },

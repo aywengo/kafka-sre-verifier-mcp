@@ -397,7 +397,11 @@ def test_the_resolver_and_the_parent_comparison_accept_and_reject_the_same_spell
     result = resolve_ownership(ont.document("ownership"), target, [fact], datetime.now(timezone.utc), ont.document("collectors"))
     resolver_rejects = getattr(result, "reason", None) == "conflicting_reconciliation"
     ours_rejects = not reconciler_accepted(ont.resources["ksre:resource/strimzi-nodepool-cr"], spelling)
-    assert resolver_rejects == ours_rejects == (spelling != "argoproj.io/application")
+    # The verifier compares exactly. The 0.4.0 resolver strips surrounding whitespace first, so it accepts the two
+    # padded spellings; the verifier still refuses them (stricter, never weaker).
+    assert ours_rejects == (spelling != "argoproj.io/application")
+    assert resolver_rejects == (spelling.strip() != "argoproj.io/application")
+    assert ours_rejects or not resolver_rejects
     # and the verifier's own stage refuses the same spelling on a parent fact
     parent = pod_chain()
     parent_observation(parent)["reconciling_controller"] = spelling

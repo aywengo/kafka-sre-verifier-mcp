@@ -9,7 +9,7 @@ from importlib import resources
 from typing import Any
 
 #: Lowest ontology version that may be pinned as a release. Code constant, not a pin field.
-MINIMUM_ONTOLOGY_RELEASE = "0.3.0"
+MINIMUM_ONTOLOGY_RELEASE = "0.4.0"
 
 PIN_FIELDS = (
     "package",

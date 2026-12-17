@@ -1,4 +1,11 @@
-"""Stage 12: action preconditions (contract section 5.2)."""
+"""Stage 12: action preconditions (contract section 5.2).
+
+The evaluator's result becomes a payload through ``ksre.actions.action_verdict`` (``results.action_outcome``),
+so the codes, the verdict and the claim status are the ontology's: a precondition observed to fail is
+``precondition-failed`` and ``observed``, a check that could not be made is ``missing-precondition`` and
+``unverified``, a result with both keeps both violations and is ``unverified``, and an outstanding approval
+after every deterministic precondition held is ``approval-required`` (``escalate``, ``observed``).
+"""
 
 from __future__ import annotations
 
@@ -14,6 +21,21 @@ from .freshness import prepare_fact
 from .sanitize import sanitize_path
 
 PLAN_REVISION = "verifier-v1"
+
+#: Evaluator statuses that say every deterministic precondition holds and only a valid approval is outstanding.
+#: This service supplies no approval record, so ``approval_mismatch`` and ``approval_expired`` are not expected;
+#: the ontology answers them exactly as ``requires_approval`` and so does this stage.
+_APPROVAL_STATUSES = ("requires_approval", "approval_mismatch", "approval_expired")
+#: Evaluator statuses that say every deterministic precondition holds.
+_HOLDING_STATUSES = ("ready_for_execution", *_APPROVAL_STATUSES)
+#: Every evaluator status this stage understands. Any other status is an evaluation error.
+_KNOWN_STATUSES = (
+    *_HOLDING_STATUSES,
+    "blocked_precondition",
+    "blocked_by_ownership",
+    "preconditions_unmet",
+    "pending_gateway_verification",
+)
 
 
 def _list(value: Any) -> list[Any]:
@@ -104,10 +126,11 @@ def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> d
         )
 
     result = evaluate(facts)
-    if getattr(result, "status", None) == "ready_for_execution":
-        # A pass on the evidence as sent must also hold for its canonical form (``telemetry.canonical_facts``):
-        # the evaluator reads one spelling of each observation, so every spelling is made explicit and the
-        # evaluator is asked again. Only a pass is ever re-evaluated; any other outcome of the first call stands.
+    if getattr(result, "status", None) in _HOLDING_STATUSES:
+        # A result that says every precondition holds (a pass, or an outstanding approval) must also hold for
+        # the canonical form of the evidence (``telemetry.canonical_facts``): the evaluator reads one spelling of
+        # each observation, so every spelling is made explicit and the evaluator is asked again. Only such a
+        # result is ever re-evaluated; any other outcome of the first call stands.
         registered = {r.kind for r in ont.resources.values()}
         canonical = telemetry.canonical_facts(facts, registered, str(target["name"]).strip())
         if canonical != facts:
@@ -123,6 +146,7 @@ def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> d
     stale = [c for c in flagged if c not in present]
     failed = len(_list(getattr(result, "failed_preconditions", [])))
     unverified = len(_list(getattr(result, "unverified_checks", [])))
+    unmet = len(_list(getattr(result, "missing_preconditions", [])))
     fields = {
         **base,
         "missing_collectors": missing,
@@ -130,25 +154,36 @@ def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> d
         "failed_precondition_count": failed,
         "unverified_precondition_count": unverified,
     }
+    if status not in _KNOWN_STATUSES:
+        raise EvaluationError
+    # The verifier's own reading of the result: nothing failed, nothing missing, nothing unverified, nothing stale.
+    clean = not (failed or unverified or unmet or missing or stale)
     if status == "ready_for_execution":
+        # ``action_outcome`` returns None only for a pass the ontology states explicitly and that validates for
+        # this gate and the pinned digest; its fail-closed or malformed answers raise ``EvaluationError``.
+        if not clean or results.action_outcome(ctx.gate, result, [], action_id) is not None:
+            raise EvaluationError
         return env.build(ctx.tool, results.passed(ctx.gate, "observed"), **fields)
-    if status == "requires_approval":
-        # No violation category means "checks hold, a person must approve", so this service never
-        # emits escalate: it fails closed as a missing precondition (the approval cannot be verified).
-        return env.missing_precondition(ctx.tool, ctx.gate, "human-approval-required", **fields, requires_human_approval=True)
-    if status == "blocked_precondition":
-        return env.missing_precondition(ctx.tool, ctx.gate, "precondition-failed", **fields)
-    if status == "blocked_by_ownership":
-        return env.build(ctx.tool, results.blocked_by_ownership(ctx.gate, action_id), **fields)
     if status == "preconditions_unmet":
         names: list[str] = []
         if missing:
             names.append("missing-evidence")
         if stale:
             names.append("stale-evidence")
-        if len(_list(getattr(result, "missing_preconditions", []))) > len(missing) + len(stale) or not names:
+        if unmet > len(missing) + len(stale) or not names:
             names.append("missing-precondition")
-        return env.build(ctx.tool, results.missing_precondition(ctx.gate, names), **fields)
-    if status == "pending_gateway_verification":
+    else:
+        names = ["missing-precondition"]
+    payload = results.action_outcome(ctx.gate, result, names, action_id)
+    if payload is None:
+        raise EvaluationError
+    approval = any(v["category"] == results.APPROVAL_REQUIRED for v in payload["violations"])
+    if approval and not (
+        status in _APPROVAL_STATUSES and clean and ont.actions[action_id].requires_human_approval
+    ):
+        # Approval is reported only when every deterministic precondition holds for the verifier as well
+        # (ontology violation-category R7 and R8). Anything else is a missing precondition.
         return env.missing_precondition(ctx.tool, ctx.gate, "missing-precondition", **fields)
-    raise EvaluationError
+    if approval:
+        fields["requires_human_approval"] = True
+    return env.build(ctx.tool, payload, **fields)

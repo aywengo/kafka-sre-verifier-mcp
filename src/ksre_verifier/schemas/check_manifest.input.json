@@ -76,6 +76,27 @@
         },
         "strimzi_api_version_served": {
           "type": "boolean"
+        },
+        "ownership_observation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reconciling_controller": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,252}$(?!\\n)"
+            },
+            "parent_kind": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$(?!\\n)"
+            },
+            "parent_api_group": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]{0,252})?$(?!\\n)"
+            }
+          }
         }
       }
     },

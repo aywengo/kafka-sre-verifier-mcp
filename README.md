@@ -24,7 +24,7 @@ Fine-tuned open-weight LLMs improve SRE reasoning, but weights alone cannot guar
 
 ## Status
 
-Implemented: a deterministic core with five verification tools, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, CI, two knowledge-base lookup tools (`lookup_fact_frames`, `lookup_kb`) over an optional verified public bundle and an optional private overlay, and an eighth, optional and strictly secondary tool, `evaluate_risk`, that asks a judge model on the same machine for a semantic risk review (off by default). The ontology dependency is pinned to the published `kafka-sre-ontology` release `v0.3.0` (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
+Implemented: a deterministic core with five verification tools, wire contract v1, two transports (stdio MCP and loopback HTTP) that return identical results, a shared fixture suite, CI, two knowledge-base lookup tools (`lookup_fact_frames`, `lookup_kb`) over an optional verified public bundle and an optional private overlay, and an eighth, optional and strictly secondary tool, `evaluate_risk`, that asks a judge model on the same machine for a semantic risk review (off by default). The ontology dependency is pinned to an unreleased commit of `kafka-sre-ontology` 0.4.0 (see [Ontology pin](#ontology-pin)). See the [open issues](https://github.com/aywengo/kafka-sre-verifier-mcp/issues) for what follows.
 
 ## Run it
 
@@ -48,7 +48,7 @@ uv run kafka-sre-verifier-mcp --transport http --port 8765
 Options: `--transport {stdio,http}` (required), `--host` (http only; default `127.0.0.1`), `--port` (http only; default `8765`, `0` picks a free port), `--deadline-ms` (default `2000`, range 50..30000), `--bundle-dir <path>` and `--overlay-dir <path>` (both optional, both transports; see [Knowledge base](#knowledge-base)), `--enable-risk-judge`, `--judge-url`, `--judge-model` and `--judge-timeout-ms` (optional, both transports; see [Secondary risk evaluator](#secondary-risk-evaluator)), `--version`. There are no other flags. On start the HTTP server writes one `listening` line with the real bound address to stderr:
 
 ```json
-{"event":"listening","host":"127.0.0.1","level":"info","ontology_version":"0.3.0","pin_status":"release","port":8765,"transport":"http","ts":"2026-12-06T00:52:13.344Z"}
+{"event":"listening","host":"127.0.0.1","level":"info","ontology_version":"0.4.0","pin_status":"unreleased-commit","port":8765,"transport":"http","ts":"2026-12-06T00:52:13.344Z"}
 ```
 
 With the knowledge base (paths relative to a clone; the directories are read once at start):
@@ -107,8 +107,8 @@ The request carries no evidence, so the service cannot attest ownership of the b
   "api_version": "1",
   "tool": "check_action",
   "result": {
-    "contract_version": "0.3.0",
-    "bundle_digest": "sha256:5fb38c3104aa19e13382ae2af10bc25f3cc06dfbc8562e3ac277d0a18829242a",
+    "contract_version": "0.4.0",
+    "bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232",
     "gate_context": "tool-execution",
     "deterministic_verdict": "block",
     "verdict": "block",
@@ -128,12 +128,12 @@ The request carries no evidence, so the service cannot attest ownership of the b
     "requires_human_approval": false,
     "...": "..."
   },
-  "ontology": {"package": "ksre", "version": "0.3.0", "pin_status": "release", "...": "..."},
+  "ontology": {"package": "ksre", "version": "0.4.0", "pin_status": "unreleased-commit", "...": "..."},
   "grants_write_authority": false
 }
 ```
 
-`result` is exactly one ontology verdict payload (`ksre.verdicts`, ontology 0.3.0); a harness can hand it unchanged to `ksre.verdicts.resolve_reply(result, gate_context, expected_digest=...)`. The envelope wraps it because that payload is a closed object that cannot carry the tool-specific `details`.
+`result` is exactly one ontology verdict payload (`ksre.verdicts`, ontology 0.4.0); a harness can hand it unchanged to `ksre.verdicts.resolve_reply(result, gate_context, expected_digest=...)`. The envelope wraps it because that payload is a closed object that cannot carry the tool-specific `details`.
 
 ## In-process library
 
@@ -143,7 +143,7 @@ The same evaluator is importable. `verify_provenance()` is the fail-closed start
 from ksre_verifier import Verifier, verify_provenance
 
 identity = verify_provenance()
-# {"version": "0.1.1", "ontology_version": "0.3.0", "bundle_digest": "sha256:..."}
+# {"version": "0.2.0", "ontology_version": "0.4.0", "bundle_digest": "sha256:..."}
 verifier = Verifier()
 envelope = verifier.evaluate(
     "check_command",
@@ -189,8 +189,8 @@ Example, with the synthetic fixtures of this repository (strings and the second 
 {
   "api_version": "1",
   "tool": "lookup_fact_frames",
-  "result": {"contract_version": "0.3.0", "gate_context": "proposal", "deterministic_verdict": "pass", "verdict": "pass",
-             "violations": [], "bundle_digest": "sha256:5fb38c31...", "claim_status": "cited", "quarantined": false},
+  "result": {"contract_version": "0.4.0", "gate_context": "proposal", "deterministic_verdict": "pass", "verdict": "pass",
+             "violations": [], "bundle_digest": "sha256:df2764d9...", "claim_status": "cited", "quarantined": false},
   "details": {
     "kb": {
       "bundle": {"name": "synthetic-kafka-bundle", "bundle_version": "0.0.1",
@@ -214,7 +214,7 @@ Example, with the synthetic fixtures of this repository (strings and the second 
     "matches_by_provenance": {"org-overlay": 1, "public-pinned": 2},
     "truncated": true
   },
-  "ontology": {"package": "ksre", "version": "0.3.0", "...": "..."},
+  "ontology": {"package": "ksre", "version": "0.4.0", "...": "..."},
   "grants_write_authority": false
 }
 ```
@@ -279,9 +279,9 @@ The HTTP transport serves three operational `GET` routes: `/healthz` (liveness),
 | Verdict | Meaning | Execution allowed? |
 |---|---|---|
 | `pass` | The deterministic checks hold for the supplied evidence. | Yes |
-| `repair` | A check could not be established on a proposal, or an ownership violation has a redirect (`deny_and_redirect_to_gitops`): fix and re-check. | No |
+| `repair` | A check could not be established on a proposal, or an ownership violation has a redirect (`deny_and_redirect_to_gitops`, `deny_and_redirect_to_cr`): fix and re-check. | No |
 | `block` | Forbidden, credential-bearing, ownership-violating (`block_destructive`), failing a precondition, or a precondition that cannot be established while about to execute. | No; do not retry unchanged |
-| `escalate` | A pinned config rule whose own verdict is `escalate` (minimum ISR equal to the replication factor, unclean leader election), with claim `cited`; or, from `evaluate_risk`, a judge review that raised a `pass` to `escalate` or could not be completed on a high-impact proposal. `check_action`, `plan_diagnostics` and the lookup tools never emit it (see [Known gaps](#known-gaps)). `evaluate_risk` also returns a `deterministic_result` that is already `escalate` unchanged, when the judge is enabled and the result is valid. | No |
+| `escalate` | A pinned config rule whose own verdict is `escalate` (minimum ISR equal to the replication factor, unclean leader election), with claim `cited`; or, from `evaluate_risk`, a judge review that raised a `pass` to `escalate` or could not be completed on a high-impact proposal. `check_action` emits it only as `approval-required` (claim `observed`): the action requires human approval, every deterministic precondition holds and only that approval is outstanding. `plan_diagnostics` and the lookup tools never emit it. `evaluate_risk` also returns a `deterministic_result` that is already `escalate` unchanged, when the judge is enabled and the result is valid. | No |
 
 Every response has `grants_write_authority: false`: a verdict is advice for the harness gate, never authority to write. A `pass` that went through `evaluate_risk` can come back as `escalate`; a `pass` is never made from anything but a deterministic `pass`.
 
@@ -292,7 +292,7 @@ Anything the service cannot evaluate yields a verdict that does not permit execu
 | Situation | `gate_context: "tool-execution"` | `gate_context: "proposal"` |
 |---|---|---|
 | Unknown `api_version`, ontology version or bundle digest mismatch (`failure_mode: unknown-schema-or-version`) | `block` | `repair` |
-| Schema violation, unknown action, missing or stale ownership/precondition evidence, approval required (a missing precondition) | `block` | `repair` |
+| Schema violation, unknown action, missing or stale ownership/precondition evidence, cross-cluster or unidentified evidence, a precondition observed to fail (`precondition-failed`) | `block` | `repair` |
 | Evaluation deadline exceeded (`timeout`), internal error (`malformed-reply`) | `block` | `repair`, `quarantined: true` |
 | Credential-like material in the request, forbidden operation, unknown tool, undecodable or oversized payload | `block` | `block` |
 | Lookup tools: no knowledge base loaded (`kb-not-loaded`), a `version` the loaded knowledge base does not serve for the component (`unsupported-kb-version`), an unknown symptom, no matching record (`kb-no-match`) | not applicable (always `proposal`) | `repair` |
@@ -316,11 +316,11 @@ Anything the service cannot evaluate yields a verdict that does not permit execu
 
 ## Ontology pin
 
-The service verifies against `kafka-sre-ontology`, pinned to a full commit SHA in the direct reference in `pyproject.toml` and recorded in [`src/ksre_verifier/ontology_pin.json`](src/ksre_verifier/ontology_pin.json) together with the ontology's published bundle digest. The pin is the published release `v0.3.0` (`pin_status: "release"`, `release_tag: "v0.3.0"`), still recorded with the full commit SHA, and at startup the service verifies the installed files with the ontology's own bundle check (`ksre.bundle.published_digest()` equals the pinned digest and `ksre.bundle.check()` reports no differences). `scripts/check_ontology_pin.py`, which runs in CI (pull requests, pushes, daily), verifies that the pinned tag is a published release of the ontology, names the pin version and resolves to the pinned commit, and that the bundle digest published at that commit equals the pinned digest. It only warns when GitHub is unreachable. A 0.2.x pin is no longer valid. GitHub disables scheduled workflows after 60 days without repository activity, so the daily pin check is a convenience, not a guarantee; it also runs on every pull request and push.
+The service verifies against `kafka-sre-ontology`, pinned to a full commit SHA in the direct reference in `pyproject.toml` and recorded in [`src/ksre_verifier/ontology_pin.json`](src/ksre_verifier/ontology_pin.json) together with the ontology's published bundle digest. The pin is the unreleased commit `97b7c5fec8ea7598efd30608c633089a6e914057` of ontology 0.4.0 (`pin_status: "unreleased-commit"`, `release_tag: null`) with the bundle digest that commit publishes; it moves to the `v0.4.0` release when the ontology publishes it. At startup the service verifies the installed files with the ontology's own bundle check (`ksre.bundle.published_digest()` equals the pinned digest and `ksre.bundle.check()` reports no differences). `scripts/check_ontology_pin.py`, which runs in CI (pull requests, pushes, daily), verifies a release pin against the ontology's published releases: the pinned tag is a published release, names the pin version and resolves to the pinned commit, and the bundle digest published at that commit equals the pinned digest. It only warns when GitHub is unreachable. A pin below 0.4.0 is not valid. For the current unreleased pin the script verifies that the ontology has published no release or tag from 0.4.0 on (the pin would then have to move to it) and that the bundle digest published at the pinned commit equals the pinned digest. GitHub disables scheduled workflows after 60 days without repository activity, so the daily pin check is a convenience, not a guarantee; it also runs on every pull request and push.
 
 ## Shared fixture suite
 
-[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 248 executable cases with stable ids in nine groups (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`, `KSV1-CC-*`, `KSV1-MF-*`, `KSV1-CM-*`, `KSV1-FF-*`, `KSV1-KB-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
+[`fixtures/v1/cases.json`](fixtures/v1/cases.json) holds 276 executable cases with stable ids in nine groups (`KSV1-CA-*`, `KSV1-FC-*`, `KSV1-SEC-*`, `KSV1-PD-*`, `KSV1-CC-*`, `KSV1-MF-*`, `KSV1-CM-*`, `KSV1-FF-*`, `KSV1-KB-*`), request arguments and expected results (verdict, ordered violation codes and rules, claim status, quarantine, failure mode, redirect target). Evidence timestamps use a `@now-60s` style token expanded at send time. The same file ships in the wheel as `ksre_verifier/fixtures/v1/cases.json`; harness hooks and other repositories can run it against either transport. Format and rules: [`fixtures/README.md`](fixtures/README.md).
 
 ## Development
 
@@ -337,10 +337,10 @@ Full list, with the open questions for the ontology owner, in [`docs/contract-v1
 - That exactly one module can open an outbound connection is a statement about the code, enforced by per-file module bans, a ban on literal references to connection-opening names and a run-time audit of the default and judge-enabled configurations over a fixed set of calls. A dynamic lookup, a foreign-function call or a socket reached through another module's attribute is not detectable by the static test.
 - The secret scan is a heuristic, not a guarantee: a secret under an unrecognised key (an arbitrary key name), in an unrecognised shape (a short bearer value) or under a look-alike Unicode key is not detected. Callers must never place secret values in requests, and harnesses must redact before calling.
 - The shell-fragment check does not scan the string values of evidence observation text (telemetry, `ownership_observation` other than `parent_reference`, free text): that is observation, not a command argument, and harnesses must never build a command from it.
-- `check_action` and `plan_diagnostics` never emit `escalate`: the 0.3.0 vocabulary has no violation category for "checks hold, human approval required" and a non-pass verdict must name a known code, so the approval-required path fails closed as a missing precondition; harnesses read `details.requires_human_approval`. `check_config` does emit `escalate` when a pinned config rule's own verdict is `escalate` and the claim is `cited`.
-- A precondition that was observed to fail is reported with the category `missing-precondition` and claim status `unverified`, because the 0.3.0 vocabulary has no category for an evaluated, failed precondition and its payload check requires `unverified` for that category.
+- `check_action` emits `escalate` only as `approval-required` (ontology 0.4.0): the action requires human approval in the pinned model and no precondition is failed, missing or unverified. The service takes no approval record and cannot verify one; the harness owns the approval. With the pinned ontology data this outcome is not reachable end to end, because every action that requires approval is stopped earlier by an ownership invariant; it is tested with an injected evaluator. `plan_diagnostics` never emits `escalate`.
+- `check_command` and `check_manifest` decide ownership only for StatefulSet and StrimziPodSet workloads, from the optional `context.ownership_observation`. Without it a StatefulSet is not redirected (`ownership-unresolved`) and a StrimziPodSet redirect is withheld. Reads are not an ownership question. Other kinds are decided by `check_action`, which resolves the owner chain from evidence.
 - The verifier mints the ontology ownership clearance itself, after a consistent, fresh resolution with no violated invariant.
-- Evidence is caller supplied and not authenticated: the ontology facts at the pinned commit carry no binding between a broker pod and its Kafka cluster, so the verifier cannot detect ISR evidence taken from another Kafka cluster in the same namespace when the caller also names that cluster in the target.
+- Evidence is caller supplied and not authenticated. Evidence for `restart-broker` is bound to one Kafka cluster (`kafka_cluster`, the `strimzi.io/cluster` label): a fact of another cluster is ignored and a fact whose cluster cannot be told leaves the result unverified. A collector that labels a fact with the wrong cluster cannot be detected. Stricter than the ontology: the request must name `target.kafka_cluster`, and an owner chain the ownership model does not declare (a broker Pod whose stated parent is a StrimziPodSet) is `ownership-unresolved`.
 - Ownership results for `block_destructive` (R1, R2) carry no `redirect_target` in the verdict (ontology rule R10); `details.ownership.owner` names the owning custom resource.
 - Operator-managed StatefulSets and StrimziPodSets are not registered in the ontology ownership model and fail closed as `unregistered-resource`.
 - The pinned ontology commit ships drift-check templates and reference probes for this service; wiring the verifier into the ontology drift check is future work and not part of this change.

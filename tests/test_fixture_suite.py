@@ -30,11 +30,13 @@ def test_every_plan_case_is_deterministic(verifier):
 
 
 def test_no_case_is_unevaluated():
-    assert len(SUITE["cases"]) == 248
+    assert len(SUITE["cases"]) == 276
 
 
 def test_no_envelope_of_the_suite_is_escalate_and_unverified_is_never_a_verdict(verifier):
-    """``check_action`` and ``plan_diagnostics`` never emit ``escalate``. ``unverified`` is a claim status."""
+    """No case of the shared suite makes ``check_action`` or ``plan_diagnostics`` emit ``escalate``: every action
+    that needs approval is stopped by an ownership invariant first, so ``approval-required`` is covered with an
+    injected evaluator (``test_preconditions_mapping``, ``test_fail_closed_transports``). ``unverified`` is a claim status."""
     now = datetime.now(timezone.utc)
     seen = set()
     for case in SUITE["cases"]:

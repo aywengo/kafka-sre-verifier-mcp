@@ -12,6 +12,7 @@ from fixture_support import base_args, case_by_id, expand
 from ksre_verifier.core import Verifier
 
 RESTART = "ksre:action/restart-broker"
+PVC = "ksre:action/delete-broker-pvc"
 OWN = "ksre:collector/inspect-resource-ownership"
 DRIFT = "ksre:collector/inspect-argocd-sync-drift"
 BROKER = "ksre:collector/inspect-broker-health"
@@ -51,6 +52,15 @@ def unresolved(reason: str, missing: list[str] | None = None) -> ResolutionResul
 def action_result(status: str, **kw: Any) -> ActionEvaluationResult:
     kw.setdefault("evidence_present", [])
     return ActionEvaluationResult(action_id=RESTART, status=status, **kw)
+
+
+def pvc_result(status: str, **kw: Any) -> ActionEvaluationResult:
+    """A synthetic evaluator result for ``delete-broker-pvc``, an action whose model requires human approval."""
+    from ksre_verifier.ontology import get_ontology
+
+    kw.setdefault("evidence_present", list(get_ontology().actions[PVC].required_collectors))
+    kw.setdefault("requires_human_approval", True)
+    return ActionEvaluationResult(action_id=PVC, status=status, **kw)
 
 
 def verifier_with(resolve=None, evaluate=None, plan=None, **kw: Any) -> Verifier:

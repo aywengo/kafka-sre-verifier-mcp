@@ -39,11 +39,11 @@ def test_deny_and_redirect_to_gitops(gate):
 
 
 def test_deny_and_redirect_to_cr_is_repair_with_its_redirect_per_the_ontology_helper():
-    """No resolver emits it today, but the helper decides: the service never second-guesses rule R10."""
+    """The helper decides: the service never second-guesses rule R10 (R4 and R5 of ontology 0.4.0 use this word)."""
     result = prohibited(R1, "deny_and_redirect_to_cr", "ksre:resource/strimzi-kafka-cr", "ksre:resource/gitops-kafka-repo")
     env = run(lambda *a: result, kafka_patch(), "tool-execution")
     assert env["result"]["verdict"] == "repair" and redirects(env) == ["ksre:resource/strimzi-kafka-cr"]
-    assert env["details"]["ownership"]["on_violation"] is None  # not an on_violation word of the pinned ontology
+    assert env["details"]["ownership"]["on_violation"] == "deny_and_redirect_to_cr"
 
 
 def test_no_on_violation_with_a_redirect_is_repair_with_the_redirect_per_rule_r10():
@@ -77,7 +77,8 @@ def test_resolved_and_not_prohibited_proceeds_to_the_next_stage():
 
 
 @pytest.mark.parametrize("reason", ["no_evidence_for_target", "missing_gitops_evidence", "missing_gitops_application",
-                                    "missing_parent_reference", "missing_parent_cr_evidence"])
+                                    "missing_parent_reference", "missing_parent_cr_evidence",
+                                    "missing_reconciler_evidence"])
 @pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
 def test_missing_reasons(reason, gate):
     env = run(lambda *a: unresolved(reason, [OWN, DRIFT, "ksre:collector/not-in-the-catalogue", OWN]), kafka_patch(), gate)
@@ -222,7 +223,7 @@ def test_step_b_applies_to_every_fact_with_the_label():
 
 
 def test_step_a_precedes_step_b_and_the_resolver():
-    args = args_for("KSV1-CA-040")
+    args = args_for("KSV1-CA-121")  # a Deployment: not a kind of the pinned ownership model
 
     def resolver(*a):
         raise AssertionError("the resolver must not run")

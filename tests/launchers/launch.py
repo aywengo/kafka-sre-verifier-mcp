@@ -1,6 +1,7 @@
 """Test launcher: the real transports with a ``Verifier`` that has one injected evaluator.
 
-Usage: ``launch.py {stdio,http} {slow,raise,escalate}``. Not a product entry point; it exists so the
+Usage: ``launch.py {stdio,http} {slow,raise,escalate,approval-unmet}``. The two approval modes also inject an
+ownership resolver that clears the target, so a ``delete-broker-pvc`` request reaches the precondition stage. Not a product entry point; it exists so the
 tests can exercise fail-closed paths over the real ``serve_stdio`` / ``serve_http``.
 """
 
@@ -13,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fixture_support import MARKERS  # noqa: E402
-from support_verifier import BROKER, ISR, action_result  # noqa: E402
+from support_verifier import pvc_result, resolved_ok  # noqa: E402
 
 from ksre_verifier.core import Verifier  # noqa: E402
 from ksre_verifier.http_loopback import serve_http  # noqa: E402
@@ -32,16 +33,33 @@ def raising(*args, **kwargs):
 
 
 def requires_approval(*args, **kwargs):
-    return action_result("requires_approval", evidence_present=[BROKER, ISR])
+    """Every deterministic precondition holds and a person must approve (delete-broker-pvc)."""
+    return pvc_result("requires_approval", verified_preconditions=["p"])
 
 
-EVALUATORS = {"slow": slow, "raise": raising, "escalate": requires_approval}
+def approval_with_an_unverified_check(*args, **kwargs):
+    """The same status with one check that could not be made: never an approval."""
+    return pvc_result("requires_approval", unverified_checks=["u"])
+
+
+def cleared(*args, **kwargs):
+    return resolved_ok()
+
+
+EVALUATORS = {
+    "slow": slow, "raise": raising, "escalate": requires_approval, "approval-unmet": approval_with_an_unverified_check,
+}
+RESOLVERS = {"escalate": cleared, "approval-unmet": cleared}
 
 
 def main() -> int:
     transport, mode = sys.argv[1], sys.argv[2]
     silence_dependency_output()
-    verifier = Verifier(deadline_seconds=DEADLINE_SECONDS, evaluate_action_preconditions=EVALUATORS[mode])
+    verifier = Verifier(
+        deadline_seconds=DEADLINE_SECONDS,
+        evaluate_action_preconditions=EVALUATORS[mode],
+        resolve_ownership=RESOLVERS.get(mode),
+    )
     if transport == "stdio":
         return serve_stdio(verifier)
     return serve_http(verifier, "127.0.0.1", 0)

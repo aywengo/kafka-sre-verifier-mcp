@@ -24,6 +24,7 @@ from .freshness import parse_timestamp
 from .names import pointer, public_name
 from .phase1 import FORBIDDEN, INVENTED, MISSING, Finding, block_or_repair, finish
 from .pinned_data import KAFKA_VERSION, catalogue_pin, helm_grammar, kafka_cli, kubectl_grammar
+from . import workload_ownership
 
 _CODE_EXEC = frozenset({"exec", "debug", "attach", "cp"})
 _SECRET_HEADS = frozenset({"secret", "secrets"})
@@ -471,6 +472,21 @@ def _env_wrapped_forbidden(ctx: Context, tokens: list[str]) -> dict[str, Any] | 
     return None
 
 
+def _workload_findings(ctx: Context, path: list[str], arguments: list[str]) -> list[Finding]:
+    """Ownership of the operator-managed workloads a mutating kubectl command names (``workload_ownership``).
+
+    A command that only reads, or that names no StatefulSet or StrimziPodSet, has no ownership finding.
+    """
+    verb = workload_ownership.kubectl_verb(path)
+    if verb is None:
+        return []
+    observation = workload_ownership.observation_of(ctx.args.get("context"))
+    found: list[Finding] = []
+    for workload in workload_ownership.kubectl_workloads(ctx, arguments):
+        found.extend(workload_ownership.findings(ctx, workload, verb, observation, ("command",)) or [])
+    return found
+
+
 def check_command(ctx: Context) -> dict[str, Any]:
     tokens = _tokens(ctx.args.get("command"))
     if not tokens:
@@ -534,4 +550,6 @@ def check_command(ctx: Context) -> dict[str, Any]:
         known.update(node.get("flags") or {})
     findings.extend(_flag_findings(ctx.gate, flags, known, True, {}))
     findings.extend(invariant_findings(ctx.gate, {}, _context(ctx.args.get("context")), [flag for flag, _, _ in flags]))
+    if program == "kubectl":
+        findings.extend(_workload_findings(ctx, path, arguments))
     return finish(TOOL_CHECK_COMMAND, ctx.gate, findings, pinned_version)

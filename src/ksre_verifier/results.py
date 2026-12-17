@@ -4,8 +4,11 @@ This is the only module that builds results, so the outcome mapping (contract se
 read in one place. Wherever the ontology has a helper (``ksre.verdicts.operation_verdict``,
 ``ksre.verdicts.fail_closed``) the payload comes from that helper; this module then adds only the
 fields the helpers do not set: ``rule`` and ``subject`` on each violation, ``claim_status`` and
-``quarantined``. The one outcome without a helper is the missing precondition (violation
-category R4), whose verdict is read from ``ksre.verdicts.required_verdict`` and never hard-coded.
+``quarantined``. The missing precondition (violation category R4) has no helper for more than one
+rule, so its verdict is read from ``ksre.verdicts.required_verdict`` and never hard-coded. The result
+of the action evaluator is turned into a payload by ``ksre.actions.action_verdict`` (violation
+categories R6, R7 and R8): a failed precondition, an outstanding approval and a mixed result take their
+codes, verdict and claim status from that helper.
 
 Absent means absent: ``subject``, ``redirect_target`` and ``failure_mode`` are omitted, never
 ``None``. Nothing here takes text from a request, with one exception: ``judged`` and ``raised_to_block`` copy the
@@ -15,7 +18,9 @@ rules are ontology ids or ``verifier:rule/<name>``.
 
 | outcome | built by | codes |
 |---|---|---|
-| unknown tool, decode failure, schema/evidence/precondition gaps, approval required | ``missing_precondition`` | missing-precondition |
+| unknown tool, decode failure, schema/evidence/precondition gaps | ``missing_precondition`` | missing-precondition |
+| a precondition observed to fail (alone, or beside checks that could not be made) | ``action_outcome`` | precondition-failed (+ missing-precondition) |
+| every deterministic precondition holds and a person must approve | ``action_outcome`` | approval-required |
 | secret in arguments, forbidden operation | ``forbidden`` | forbidden-operation (+ secret-exposure) |
 | unknown api version, ontology version or digest mismatch | ``fail_closed`` (``unknown-schema-or-version``) | unknown-schema-or-version |
 | timeout, evaluation error | ``fail_closed`` (``timeout`` / ``malformed-reply``) | verifier-failure |
@@ -35,13 +40,19 @@ from typing import Any
 
 from ksre import verdicts
 
+from .context import EvaluationError
 from .pin import load_pin
 
 CATEGORY_PREFIX = verdicts.CATEGORY_PREFIX
 MISSING_PRECONDITION = verdicts.MISSING_PRECONDITION_CATEGORY
+PRECONDITION_FAILED = verdicts.PRECONDITION_FAILED_CATEGORY
+APPROVAL_REQUIRED = verdicts.APPROVAL_REQUIRED_CATEGORY
+OWNERSHIP_VIOLATION = verdicts.OWNERSHIP_CATEGORY
 RULE_PREFIX = "verifier:rule/"
 
-#: Static text per verifier rule name (``verifier:rule/<name>``) of a missing-precondition result.
+#: Static text per verifier rule name (``verifier:rule/<name>``). Every name is the rule of a missing-precondition
+#: violation, except ``precondition-failed`` (category precondition-failed) and ``human-approval-required``
+#: (category approval-required).
 MESSAGES: dict[str, str] = {
     "unknown-tool": "The requested tool is not provided by this service.",
     "malformed-payload": "The request is malformed or does not match the tool input schema.",
@@ -53,10 +64,10 @@ MESSAGES: dict[str, str] = {
     "stale-evidence": "Required collector evidence is stale or not yet valid.",
     "unregistered-resource": "The target kind is not registered in the pinned ownership model.",
     "ownership-unresolved": "Ownership of the target could not be resolved from the supplied evidence.",
-    "precondition-failed": "An action precondition is not satisfied by the supplied evidence.",
+    "precondition-failed": "An action precondition was evaluated from the supplied evidence and did not hold.",
     "missing-precondition": "An action precondition cannot be verified from the supplied evidence.",
     "unknown-symptom": "The symptom is not a symptom of the pinned causal model.",
-    "human-approval-required": "The action requires human approval, which this service cannot verify.",
+    "human-approval-required": "Every deterministic precondition holds; the action still requires human approval, which this service cannot verify.",
     "invented-config-key": "The configuration key is not in the pinned catalogue for this scope.",
     "invented-flag": "The flag is not in the pinned command grammar.",
     "invented-command": "The command is not in the pinned command grammar.",
@@ -167,6 +178,86 @@ def missing_precondition(
         "verdict": verdict,
         "violations": violations,
         "claim_status": "unverified",
+        "quarantined": False,
+    }
+
+
+def _is_validated_pass(payload: dict[str, Any], context: str) -> bool:
+    """An explicit pass of ``action_verdict`` for exactly this gate context and the pinned bundle digest."""
+    digest = pinned_digest()
+    try:
+        checked = verdicts.check_payload(payload, expected_digest=digest).ok
+    except Exception:  # a payload the ontology check cannot read is not a pass
+        return False
+    return (
+        checked is True
+        and payload.get("deterministic_verdict") == "pass"
+        and payload.get("violations") == []
+        and payload.get("gate_context") == context
+        and payload.get("bundle_digest") == digest
+        and payload.get("contract_version") == verdicts.contract_version()
+        and payload.get("claim_status") == "observed"
+        and "failure_mode" not in payload
+    )
+
+
+def action_outcome(
+    gate: Any, evaluation: Any, missing_names: list[str], action_id: str
+) -> dict[str, Any] | None:
+    """The result of the action evaluator as a payload, from ``ksre.actions.action_verdict`` (R6, R7, R8).
+
+    The helper decides the codes, the verdict and the claim status; this function adds only ``rule``,
+    ``message`` and ``quarantined``. A precondition-failed violation gets the rule ``precondition-failed``
+    and an approval-required violation the rule ``human-approval-required``. The one missing-precondition
+    violation of the helper becomes one violation per name of ``missing_names`` (``missing-precondition``
+    when the list is empty), in the order given. An ownership violation (an action blocked by an ownership
+    invariant with no verified redirect) gets ``action_id`` as its rule and is ``observed``.
+
+    Returns ``None`` only for a pass the helper states explicitly and that is valid for this gate and the pinned
+    digest (``_is_validated_pass``). Anything else the table above does not name raises ``EvaluationError``: the
+    helper's own fail-closed payload (``failure_mode``), a reply that is not a payload, a pass that does not
+    validate, an unsupported violation or claim status. A missing or broken answer is never read as a pass.
+    """
+    from ksre import actions
+
+    context = gate_of(gate)
+    payload = actions.action_verdict(evaluation, context, bundle_digest=pinned_digest())
+    if not isinstance(payload, dict) or "failure_mode" in payload:
+        raise EvaluationError
+    if payload.get("verdict") == "pass":
+        if not _is_validated_pass(payload, context):
+            raise EvaluationError
+        return None
+    if not isinstance(payload.get("violations"), list) or not payload["violations"]:
+        raise EvaluationError
+    violations: list[dict[str, Any]] = []
+    for violation in payload["violations"]:
+        category = violation.get("category") if isinstance(violation, dict) else None
+        if category == PRECONDITION_FAILED:
+            names = ["precondition-failed"]
+        elif category == APPROVAL_REQUIRED:
+            names = ["human-approval-required"]
+        elif category == MISSING_PRECONDITION:
+            names = list(missing_names) or ["missing-precondition"]
+        elif category == OWNERSHIP_VIOLATION and len(payload["violations"]) == 1:
+            return blocked_by_ownership(context, action_id)
+        else:
+            raise EvaluationError
+        violations.extend(
+            {"code": category, "category": category, "message": MESSAGES[name], "rule": RULE_PREFIX + name}
+            for name in names
+        )
+    claim = payload.get("claim_status")
+    if claim not in ("observed", "unverified"):
+        raise EvaluationError
+    return {
+        "contract_version": payload["contract_version"],
+        "bundle_digest": payload["bundle_digest"],
+        "gate_context": payload["gate_context"],
+        "deterministic_verdict": payload["deterministic_verdict"],
+        "verdict": payload["verdict"],
+        "violations": violations,
+        "claim_status": claim,
         "quarantined": False,
     }
 

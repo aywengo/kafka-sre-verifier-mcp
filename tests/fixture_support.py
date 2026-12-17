@@ -90,7 +90,17 @@ def assert_envelope_sane(env: dict[str, Any], tool: str | None = None) -> None:
     assert result["verdict"] == result["deterministic_verdict"]
     assert result["verdict"] in ("pass", "repair", "block", "escalate")
     if result["verdict"] == "escalate":
-        assert result["claim_status"] == "cited" and result["violations"]
+        # A cited config rule, or an outstanding approval after every deterministic precondition held (observed).
+        approval = [v["category"].endswith("/approval-required") for v in result["violations"]]
+        assert result["violations"] and result["claim_status"] == ("observed" if any(approval) else "cited")
+        assert all(approval) or not any(approval)
+    for violation in result["violations"]:
+        if violation["category"].endswith("/approval-required"):
+            assert result["verdict"] == "escalate" and env["details"]["requires_human_approval"] is True
+        if violation["category"].endswith("/precondition-failed"):
+            assert result["claim_status"] in ("observed", "unverified") and result["verdict"] in ("block", "repair")
+        if violation["category"].endswith("/missing-precondition"):
+            assert result["claim_status"] == "unverified"
     assert result["bundle_digest"] == digest
     assert result["contract_version"] == verdicts.contract_version()
     assert "claims" not in result and "judge" not in result
