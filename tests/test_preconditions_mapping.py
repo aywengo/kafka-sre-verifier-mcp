@@ -302,3 +302,108 @@ def test_ceiling_is_applied_before_facts_reach_the_evaluator():
     assert by_collector[BROKER] == 300 and by_collector[ISR] == 300
     assert by_collector["ksre:collector/inspect-resource-ownership"] == 3600
     assert args["evidence"][2]["max_age_seconds"] == 600
+
+
+# --- a pass needs an explicitly validated ontology pass --------------------------------------------------------------
+
+
+def _clean_ready():
+    """An evaluator result that is clean by every count this service reads."""
+    return action_result("ready_for_execution", evidence_present=REQUIRED, verified_preconditions=["p"])
+
+
+def _fail_closed(mode):
+    def reply(evaluation, gate, bundle_digest=None):
+        from ksre import verdicts
+
+        return verdicts.fail_closed(mode, gate, bundle_digest=bundle_digest)
+    return reply
+
+
+def _pass_for(**changes):
+    """A pass payload of the ontology with one member changed (another gate, another digest, ...)."""
+    def reply(evaluation, gate, bundle_digest=None):
+        from ksre import verdicts
+
+        payload = verdicts.operation_verdict(forbidden_operations=None, on_violation=None, redirect_target=None,
+                                             gate_context=gate, bundle_digest=bundle_digest)
+        payload["claim_status"] = "observed"
+        other = "proposal" if gate == "tool-execution" else "tool-execution"
+        for key, value in changes.items():
+            if value is DROP:
+                payload.pop(key, None)
+            else:
+                payload[key] = other if value is OTHER_GATE else value
+        return payload
+    return reply
+
+
+def _raising(evaluation, gate, bundle_digest=None):
+    raise RuntimeError("the ontology helper failed")
+
+
+DROP, OTHER_GATE = object(), object()
+UNUSABLE_VERDICTS = {
+    "failure-mode-malformed-reply": _fail_closed("malformed-reply"),
+    "failure-mode-timeout": _fail_closed("timeout"),
+    "failure-mode-unknown-schema": _fail_closed("unknown-schema-or-version"),
+    "none": lambda *a, **k: None,
+    "a-string": lambda *a, **k: "pass",
+    "a-list": lambda *a, **k: [],
+    "empty-object": lambda *a, **k: {},
+    "pass-for-the-other-gate": _pass_for(gate_context=OTHER_GATE),
+    "pass-with-another-digest": _pass_for(bundle_digest="sha256:" + "0" * 64),
+    "pass-without-a-digest": _pass_for(bundle_digest=DROP),
+    "pass-with-another-contract-version": _pass_for(contract_version="0.3.0"),
+    "pass-with-a-failure-mode": _pass_for(failure_mode="malformed-reply"),
+    "pass-that-is-unverified": _pass_for(claim_status="unverified"),
+    "pass-without-a-claim-status": _pass_for(claim_status=DROP),
+    "pass-with-a-violation": _pass_for(violations=[{"code": "ksre:violation-category/missing-precondition"}]),
+    "pass-over-a-block": _pass_for(deterministic_verdict="block"),
+    "no-verdict": _pass_for(verdict=DROP),
+    "an-unknown-verdict": _pass_for(verdict="approved", deterministic_verdict="approved"),
+    "block-without-violations": _pass_for(verdict="block", deterministic_verdict="block"),
+    "helper-raises": _raising,
+}
+
+
+@pytest.mark.parametrize("gate,verdict,quarantine", [("tool-execution", "block", False), ("proposal", "repair", True)])
+@pytest.mark.parametrize("name", list(UNUSABLE_VERDICTS))
+def test_a_failed_or_malformed_ontology_verdict_beside_a_clean_ready_result_is_an_evaluation_error(
+        monkeypatch, name, gate, verdict, quarantine):
+    """Clean evidence counts are not a pass: the ontology must say pass, validly, for this gate and the pinned digest."""
+    from ksre import actions
+
+    monkeypatch.setattr(actions, "action_verdict", UNUSABLE_VERDICTS[name])
+    env = run(_clean_ready(), gate)
+    result, details = env["result"], env["details"]
+    assert (result["verdict"], result["quarantined"]) == (verdict, quarantine) and result["verdict"] != "pass"
+    assert codes(env) == ["evaluation-error"] and categories(env) == ["verifier-failure"]
+    assert result["failure_mode"] == "malformed-reply" and result["claim_status"] == "unverified"
+    assert env["grants_write_authority"] is False and details.get("requires_human_approval") is not True
+
+
+@pytest.mark.parametrize("gate", ["tool-execution", "proposal"])
+def test_a_clean_ready_result_with_a_genuine_ontology_pass_passes(monkeypatch, gate):
+    """The control: the real helper, asked once for the active gate and the pinned digest, says pass."""
+    from ksre import actions
+
+    from fixture_support import pinned_digest
+
+    real, calls = actions.action_verdict, []
+
+    def spy(evaluation, gate_context, bundle_digest=None):
+        payload = real(evaluation, gate_context, bundle_digest=bundle_digest)
+        calls.append((gate_context, bundle_digest, payload))
+        return payload
+
+    monkeypatch.setattr(actions, "action_verdict", spy)
+    env = run(_clean_ready(), gate)
+    result = env["result"]
+    assert result["verdict"] == result["deterministic_verdict"] == "pass" and result["violations"] == []
+    assert result["claim_status"] == "observed" and result["quarantined"] is False and "failure_mode" not in result
+    assert result["gate_context"] == gate and result["bundle_digest"] == pinned_digest()
+    assert [(c[0], c[1]) for c in calls] == [(gate, pinned_digest())]
+    reply = calls[0][2]
+    assert reply["verdict"] == "pass" and reply["gate_context"] == gate and reply["bundle_digest"] == pinned_digest()
+    assert "failure_mode" not in reply and reply["violations"] == []

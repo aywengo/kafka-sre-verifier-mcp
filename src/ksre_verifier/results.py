@@ -40,6 +40,7 @@ from typing import Any
 
 from ksre import verdicts
 
+from .context import EvaluationError
 from .pin import load_pin
 
 CATEGORY_PREFIX = verdicts.CATEGORY_PREFIX
@@ -181,6 +182,25 @@ def missing_precondition(
     }
 
 
+def _is_validated_pass(payload: dict[str, Any], context: str) -> bool:
+    """An explicit pass of ``action_verdict`` for exactly this gate context and the pinned bundle digest."""
+    digest = pinned_digest()
+    try:
+        checked = verdicts.check_payload(payload, expected_digest=digest).ok
+    except Exception:  # a payload the ontology check cannot read is not a pass
+        return False
+    return (
+        checked is True
+        and payload.get("deterministic_verdict") == "pass"
+        and payload.get("violations") == []
+        and payload.get("gate_context") == context
+        and payload.get("bundle_digest") == digest
+        and payload.get("contract_version") == verdicts.contract_version()
+        and payload.get("claim_status") == "observed"
+        and "failure_mode" not in payload
+    )
+
+
 def action_outcome(
     gate: Any, evaluation: Any, missing_names: list[str], action_id: str
 ) -> dict[str, Any] | None:
@@ -193,18 +213,26 @@ def action_outcome(
     when the list is empty), in the order given. An ownership violation (an action blocked by an ownership
     invariant with no verified redirect) gets ``action_id`` as its rule and is ``observed``.
 
-    Returns ``None`` when the helper answers anything else (a pass, or its own fail-closed payload): the
-    caller decides those.
+    Returns ``None`` only for a pass the helper states explicitly and that is valid for this gate and the pinned
+    digest (``_is_validated_pass``). Anything else the table above does not name raises ``EvaluationError``: the
+    helper's own fail-closed payload (``failure_mode``), a reply that is not a payload, a pass that does not
+    validate, an unsupported violation or claim status. A missing or broken answer is never read as a pass.
     """
     from ksre import actions
 
     context = gate_of(gate)
     payload = actions.action_verdict(evaluation, context, bundle_digest=pinned_digest())
-    if not isinstance(payload, dict) or "failure_mode" in payload or not payload.get("violations"):
+    if not isinstance(payload, dict) or "failure_mode" in payload:
+        raise EvaluationError
+    if payload.get("verdict") == "pass":
+        if not _is_validated_pass(payload, context):
+            raise EvaluationError
         return None
+    if not isinstance(payload.get("violations"), list) or not payload["violations"]:
+        raise EvaluationError
     violations: list[dict[str, Any]] = []
     for violation in payload["violations"]:
-        category = violation.get("category")
+        category = violation.get("category") if isinstance(violation, dict) else None
         if category == PRECONDITION_FAILED:
             names = ["precondition-failed"]
         elif category == APPROVAL_REQUIRED:
@@ -214,14 +242,14 @@ def action_outcome(
         elif category == OWNERSHIP_VIOLATION and len(payload["violations"]) == 1:
             return blocked_by_ownership(context, action_id)
         else:
-            return None
+            raise EvaluationError
         violations.extend(
             {"code": category, "category": category, "message": MESSAGES[name], "rule": RULE_PREFIX + name}
             for name in names
         )
     claim = payload.get("claim_status")
     if claim not in ("observed", "unverified"):
-        return None
+        raise EvaluationError
     return {
         "contract_version": payload["contract_version"],
         "bundle_digest": payload["bundle_digest"],

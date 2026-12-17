@@ -159,6 +159,8 @@ def check_preconditions(ctx: Context, action_id: str, base: dict[str, Any]) -> d
     # The verifier's own reading of the result: nothing failed, nothing missing, nothing unverified, nothing stale.
     clean = not (failed or unverified or unmet or missing or stale)
     if status == "ready_for_execution":
+        # ``action_outcome`` returns None only for a pass the ontology states explicitly and that validates for
+        # this gate and the pinned digest; its fail-closed or malformed answers raise ``EvaluationError``.
         if not clean or results.action_outcome(ctx.gate, result, [], action_id) is not None:
             raise EvaluationError
         return env.build(ctx.tool, results.passed(ctx.gate, "observed"), **fields)
