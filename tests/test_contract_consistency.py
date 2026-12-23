@@ -49,10 +49,10 @@ def section(title: str) -> str:
 
 def test_the_pin_is_the_one_the_documents_state():
     assert PIN["version"] == MINIMUM_ONTOLOGY_RELEASE == verdicts.contract_version() == "0.4.0"
-    assert (PIN["pin_status"], PIN["release_tag"]) == ("unreleased-commit", None)
+    assert (PIN["pin_status"], PIN["release_tag"]) == ("release", "v0.4.0")
     for text in (CONTRACT, README):
         assert PIN["git_commit"] in text and PIN["bundle_digest"] in text
-        assert '`pin_status: "unreleased-commit"`' in text and "`release_tag: null`" in text
+        assert '`pin_status: "release"`' in text and '`release_tag: "v0.4.0"`' in text
     assert PIN["bundle_digest"] in FIXTURES_README
     assert f'`MINIMUM_ONTOLOGY_RELEASE = "{MINIMUM_ONTOLOGY_RELEASE}"`' in section("9. Ontology pin")
     assert "is a 0.4.x version" in section("9. Ontology pin")
