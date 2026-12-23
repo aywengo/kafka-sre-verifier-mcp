@@ -37,14 +37,14 @@ def release(**kw):
     return pin
 
 
-def test_packaged_pin_is_the_unreleased_0_4_0_commit():
-    """Contract 1: ontology 0.4.0 at its exact commit and bundle digest, as an unreleased commit with no tag."""
+def test_packaged_pin_is_the_0_4_0_release():
+    """Contract 1: ontology release v0.4.0 at its exact commit and bundle digest."""
     pin = load_pin()
     assert pin == {
         "package": "ksre", "repository": "https://github.com/aywengo/kafka-sre-ontology", "version": "0.4.0",
-        "git_commit": "97b7c5fec8ea7598efd30608c633089a6e914057", "release_tag": None,
+        "git_commit": "97b7c5fec8ea7598efd30608c633089a6e914057", "release_tag": "v0.4.0",
         "bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232",
-        "pin_status": "unreleased-commit",
+        "pin_status": "release",
     }
     assert (pin["git_commit"], pin["bundle_digest"]) == (COMMIT, PUBLISHED_DIGEST)
     assert MINIMUM_ONTOLOGY_RELEASE == "0.4.0"
@@ -95,7 +95,7 @@ def test_semantic_comparison_uses_integer_triples():
 @pytest.mark.parametrize("pin", [
     unreleased(),
     unreleased(version="0.10.0"),
-    load_pin(),                                     # the packaged unreleased-commit pin itself
+    load_pin(),                                     # the packaged release pin itself
     release(),
     release(version="0.10.0"),
     release(version="1.0.0", release_tag="v1.0.0"),

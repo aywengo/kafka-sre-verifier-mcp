@@ -9,7 +9,7 @@ strictly secondary risk evaluator, `evaluate_risk` (sections 2.9 and 13). The sh
 (section 10).
 
 Every rule below was checked against the behaviour of the pinned ontology package (`ksre` 0.4.0,
-an unreleased commit of the ontology and the bundle digest that commit publishes, both recorded in
+release `v0.4.0` and its published bundle digest, both recorded in
 `src/ksre_verifier/ontology_pin.json`). Verdicts, violation codes, the fail-closed table and the
 payload checks come from the ontology (`ksre.verdicts`, `definitions/verification.yaml`); this
 document says how the service uses them and never restates them as its own vocabulary.
@@ -416,9 +416,9 @@ fields; tool-specific data lives in `details` and is never part of the verdict.
   "details": {"...tool-specific, never part of the verdict..."},
   "ontology": {"package": "ksre", "repository": "https://github.com/aywengo/kafka-sre-ontology",
                "version": "0.4.0", "git_commit": "97b7c5fec8ea7598efd30608c633089a6e914057",
-               "release_tag": null,
+               "release_tag": "v0.4.0",
                "bundle_digest": "sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232",
-               "pin_status": "unreleased-commit"},
+               "pin_status": "release"},
   "grants_write_authority": false
 }
 ```
@@ -1634,10 +1634,9 @@ Single source: `src/ksre_verifier/ontology_pin.json` (packaged): `package`, `rep
 - `pin_status: "release"` requires a non-null `release_tag`; the digest is copied from what the
   ontology project publishes for that release.
 - `pin_status: "unreleased-commit"` requires `release_tag: null`.
-- The current pin is the unreleased commit `97b7c5fec8ea7598efd30608c633089a6e914057` of ontology 0.4.0
-  (`pin_status: "unreleased-commit"`, `release_tag: null`) and the bundle digest published in that
-  commit's `contract-manifest.json`, `sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232`. When the
-  ontology publishes `v0.4.0` the pin moves to that release.
+- The current pin is the release commit `97b7c5fec8ea7598efd30608c633089a6e914057` of ontology 0.4.0
+  (`pin_status: "release"`, `release_tag: "v0.4.0"`) and the bundle digest published in that
+  commit's `contract-manifest.json`, `sha256:df2764d9596b00a80bcd1347d3dcd929ff0ae953e5c356889e0a408fcee91232`.
 - The digest is never computed by a recipe of this service: it is the ontology's own published
   digest (`ksre.bundle.published_digest()`), and integrity is verified with the ontology's own
   `ksre.bundle.check()`.
