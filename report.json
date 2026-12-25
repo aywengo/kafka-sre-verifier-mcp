@@ -6,7 +6,7 @@
     "critical": 0,
     "high": 0,
     "medium": 34,
-    "low": 4033,
+    "low": 4048,
     "info": 16
   },
   "meta": {
@@ -16,43 +16,43 @@
     "fetched_via": "local path (copied)",
     "mode": "docker (--network none, read-only)",
     "profile": "relaxed",
-    "files": 204,
-    "seconds": 28.8,
-    "scanned_at": "2026-12-23T19:52:02Z",
+    "files": 205,
+    "seconds": 32.5,
+    "scanned_at": "2026-12-25T20:12:58Z",
     "tools": {
       "gitleaks": {
         "findings": 2,
-        "seconds": 1.4,
+        "seconds": 2.0,
         "ok": true,
         "version": "8.30.1"
       },
       "semgrep": {
         "findings": 0,
-        "seconds": 2.5,
+        "seconds": 3.1,
         "ok": true,
         "version": "1.187.0"
       },
       "guarddog": {
         "findings": 7,
-        "seconds": 1.8,
+        "seconds": 2.4,
         "ok": true,
         "version": "3.2.0"
       },
       "bandit": {
-        "findings": 4050,
-        "seconds": 4.3,
+        "findings": 4065,
+        "seconds": 6.1,
         "ok": true,
         "version": "1.9.4"
       },
       "agent-checks": {
         "findings": 26,
-        "seconds": 15.5,
+        "seconds": 20.5,
         "ok": true,
-        "files": 204
+        "files": 205
       },
       "osv-scanner": {
         "findings": 0,
-        "seconds": 0.9,
+        "seconds": 0.3,
         "ok": false,
         "version": "2.7.0"
       }
@@ -70,12 +70,12 @@
         "critical": 0,
         "high": 0,
         "medium": 34,
-        "low": 4033,
+        "low": 4048,
         "info": 16
       }
     },
     "capabilities": {
-      "files": 204,
+      "files": 205,
       "network": [
         {
           "value": "git.example.org",
@@ -222,7 +222,7 @@
         {
           "value": "$HOME",
           "file": "docs/contract-v1.md",
-          "line": 691,
+          "line": 705,
           "count": 7,
           "doc": true,
           "test": false,
@@ -297,10 +297,10 @@
       "storage": []
     },
     "coverage": {
-      "files_total": 204,
-      "files_scanned": 192,
-      "bytes_total": 4703284,
-      "bytes_scanned": 4483801,
+      "files_total": 205,
+      "files_scanned": 193,
+      "bytes_total": 4708998,
+      "bytes_scanned": 4489515,
       "bytes_scanned_pct": 95.3,
       "skipped": {
         "archive": 0,
@@ -325,7 +325,7 @@
       ],
       "languages": {
         "inspected": {
-          "Python": 131,
+          "Python": 132,
           "Shell": 2
         },
         "no_rules": {}
@@ -333,7 +333,7 @@
     },
     "evidence": {
       "counts": {
-        "static": 4076,
+        "static": 4091,
         "manifest": 0,
         "dependency": 7,
         "api": 0,
@@ -379,7 +379,7 @@
     "checks": {
       "gha-curl-pipe-shell": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no workflow pipes a downloaded script into a shell",
@@ -388,7 +388,7 @@
       },
       "gha-unpinned-action": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no action is referenced by a moving tag/branch instead of a commit SHA",
@@ -397,7 +397,7 @@
       },
       "gha-pwn-request": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no pull_request_target/workflow_run workflow checks out the PR head with secrets",
@@ -406,7 +406,7 @@
       },
       "npm lifecycle script 'postinstall' runs automatically on install": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no npm lifecycle hook runs automatically on install",
@@ -415,7 +415,7 @@
       },
       "Download-and-execute": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no installer/script is downloaded and executed",
@@ -424,7 +424,7 @@
       },
       "gguf-chat-template-command": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no GGUF chat template makes the model print a shell command",
@@ -433,7 +433,7 @@
       },
       "Code reads secrets/credentials near a network call": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no credential file is read next to a network sink",
@@ -442,7 +442,7 @@
       },
       "import-time-network": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no network call runs at module scope",
@@ -451,7 +451,7 @@
       },
       "third-party-script": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no script is loaded from a third-party host",
@@ -460,7 +460,7 @@
       },
       "cookie-flags": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 0,
         "suppressed": 0,
         "negative": "no cookie is written without Secure/SameSite where it matters",
@@ -469,7 +469,7 @@
       },
       "pii-in-url": {
         "evaluated": true,
-        "files": 204,
+        "files": 205,
         "hits": 2,
         "suppressed": 0,
         "negative": "no PII is placed in URL query parameters",
@@ -480,9 +480,9 @@
     "image_ref": "ghcr.io/javierbits/repobeagle:v1.204.0",
     "image_digest": "ghcr.io/javierbits/repobeagle@sha256:bc569a477bfd856ea512b082ee1ad0e6f7fb29112ae66fc6e8bc727223e0c1a5",
     "toolchain_ref": "f6b2eccc27bb8ced9e67ffef4d128ab5f792b8f5",
-    "run_url": "https://github.com/aywengo/kafka-sre-verifier-mcp/actions/runs/51423585605",
+    "run_url": "https://github.com/aywengo/kafka-sre-verifier-mcp/actions/runs/51841650705",
     "scanned_repo": "aywengo/kafka-sre-verifier-mcp",
-    "scanned_sha": "bb1acce16abb2c9ab98d9de87e632883bff05b81"
+    "scanned_sha": "5177468262ff8310366be5f49df1222eab718d98"
   },
   "privacy_summary": {
     "pii": [
@@ -3724,6 +3724,201 @@
       "line": 220,
       "title": "Bandit B101: assert_used",
       "snippet": "219 assert code_set(env[\"result\"]) == [MISSING_PRECONDITION] and env[\"result\"][\"claim_status\"] == \"unverified\" 220 assert [v[\"rule\"] for v in env[\"result\"][\"vio",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 63,
+      "title": "Bandit B101: assert_used",
+      "snippet": "62 def test_the_quoted_xml_literal_is_three_characters(): 63 assert len(QUOTED_LITERAL) == 3 64 assert list(QUOTED_LITERAL) == ['\"', \"1\", '\"']",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 64,
+      "title": "Bandit B101: assert_used",
+      "snippet": "63 assert len(QUOTED_LITERAL) == 3 64 assert list(QUOTED_LITERAL) == ['\"', \"1\", '\"'] 65",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 71,
+      "title": "Bandit B101: assert_used",
+      "snippet": "70 prop = load_schema(tool, \"input\")[\"properties\"][\"api_version\"] 71 assert prop[\"type\"] == \"string\" 72 assert prop[\"const\"] == \"1\"",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 72,
+      "title": "Bandit B101: assert_used",
+      "snippet": "71 assert prop[\"type\"] == \"string\" 72 assert prop[\"const\"] == \"1\" 73 if tool in LOOKUP_TOOLS:",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 74,
+      "title": "Bandit B101: assert_used",
+      "snippet": "73 if tool in LOOKUP_TOOLS: 74 assert prop[\"maxLength\"] == 1 75 else:",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 76,
+      "title": "Bandit B101: assert_used",
+      "snippet": "75 else: 76 assert \"maxLength\" not in prop 77 # Output schemas stay a bare const. This change does not type them.",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 78,
+      "title": "Bandit B101: assert_used",
+      "snippet": "77 # Output schemas stay a bare const. This change does not type them. 78 assert load_schema(tool, \"output\")[\"properties\"][\"api_version\"] == {\"const\": \"1\"} 79 f",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 80,
+      "title": "Bandit B101: assert_used",
+      "snippet": "79 field = Draft202012Validator(prop) 80 assert field.is_valid(\"1\") 81 for rejected in (1, QUOTED_LITERAL, \" 1 \", None):",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 82,
+      "title": "Bandit B101: assert_used",
+      "snippet": "81 for rejected in (1, QUOTED_LITERAL, \" 1 \", None): 82 assert field.is_valid(rejected) is False 83",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 87,
+      "title": "Bandit B101: assert_used",
+      "snippet": "86 described = {tool[\"name\"]: tool for tool in tool_descriptors()} 87 assert list(described) == list(TOOL_NAMES) 88 for tool in TOOL_NAMES:",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 89,
+      "title": "Bandit B101: assert_used",
+      "snippet": "88 for tool in TOOL_NAMES: 89 assert described[tool][\"inputSchema\"] == load_schema(tool, \"input\") 90",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 95,
+      "title": "Bandit B101: assert_used",
+      "snippet": "94 request = _accepted(tool) 95 assert request[\"api_version\"] == \"1\" 96 assert input_validator(tool).is_valid(request)",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 96,
+      "title": "Bandit B101: assert_used",
+      "snippet": "95 assert request[\"api_version\"] == \"1\" 96 assert input_validator(tool).is_valid(request) 97 envelope = Verifier().evaluate(tool, request)",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 98,
+      "title": "Bandit B101: assert_used",
+      "snippet": "97 envelope = Verifier().evaluate(tool, request) 98 assert UNKNOWN not in _rules(envelope) 99",
+      "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "evidence": "static",
+      "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
+      "owner": "unowned"
+    },
+    {
+      "tool": "bandit",
+      "severity": "low",
+      "rule": "Bandit B101",
+      "file": "tests/test_api_version_encoding.py",
+      "line": 114,
+      "title": "Bandit B101: assert_used",
+      "snippet": "113 envelope = Verifier().evaluate(tool, request) 114 assert _rules(envelope) == [UNKNOWN]",
       "meaning": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
       "evidence": "static",
       "remediation": "read the bandit rule documentation for the flagged call and fix the call site",
@@ -53594,7 +53789,7 @@
       "owner": "unowned"
     }
   ],
-  "raw_findings_count": 4085,
+  "raw_findings_count": 4100,
   "notes": [
     "no lockfile with dependency edges found",
     "AI review skipped (set BEAGLE_LLM_URL to enable; REPO_GUARD_LLM_URL also accepted)",
