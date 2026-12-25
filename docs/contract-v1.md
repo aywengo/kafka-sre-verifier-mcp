@@ -142,7 +142,21 @@ schema (`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z
 and additionally parsed; JSON-schema `format` alone is not enforcement.
 
 `api_version` is this service's wire version. It is not the ontology `contract_version` that
-appears inside results; the two are never mixed.
+appears inside results; the two are never mixed. Every input schema declares `properties.api_version`
+with an explicit `"type": "string"` and `"const": "1"`. `lookup_kb.input.json` and
+`lookup_fact_frames.input.json` also set `"maxLength": 1`. The explicit string type, plus `maxLength`
+1 on both knowledge-base lookup schemas, preserves the exact JSON accepted set, which is the
+one-character string `1` only. The JSON string requirement is unchanged: the JSON string `"1"` stays
+accepted. A JSON number `1`, the three-character literal whose characters are a quotation mark, `1`
+and a quotation mark, a space-padded `" 1 "`, JSON `null`, and a missing `api_version` are
+`verifier:rule/unknown-api-version` (stage 5).
+
+Quoted XML migration. A bare XML `1` survives as the string `1`. A quoted XML value that is the
+three-character literal is rejected.
+
+XML runtimes have a strict pre-parse requirement. Native XML tool parsers collapse duplicate tags
+and diverge on malformed edges such as unclosed tags or a typed literal `null`. Those edges have to
+be rejected by the runtime before this schema is applied.
 
 ### 2.1 check_action
 
@@ -159,7 +173,7 @@ appears inside results; the two are never mixed.
 }
 ```
 
-- `api_version` (required): only the string `"1"` is known.
+- `api_version` (required): only the one-character string `"1"` is known. The input schema types it as a string (`"type": "string"`, `"const": "1"`).
 - `gate_context` (optional, default `"tool-execution"`; the ontology's words): `"tool-execution"` =
   the caller is about to run a tool or command; `"proposal"` = the caller is checking prose or a
   config/change proposal that this call will not execute. A missing, invalid or undeterminable
@@ -320,7 +334,7 @@ besides those in the table.
 
 | Member | Rule |
 |---|---|
-| `api_version` (required) | only the string `"1"` |
+| `api_version` (required) | the one-character string `"1"` only (`type` string, `const` `"1"`, `maxLength` 1) |
 | `component` | `kafka`, `strimzi`, `argocd` or `kubernetes` |
 | `version` | `^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$`; requires `component` |
 | `config_key` | `^[A-Za-z][A-Za-z0-9._-]{0,200}$` |
@@ -344,7 +358,7 @@ A ranked retrieval over the same knowledge base. No other properties besides tho
 
 | Member | Rule |
 |---|---|
-| `api_version` (required) | only the string `"1"` |
+| `api_version` (required) | the one-character string `"1"` only (`type` string, `const` `"1"`, `maxLength` 1) |
 | `query` (required) | string, 1..512 characters |
 | `component`, `version` | as in 2.7 |
 | `limit` | integer 1..10, default 5 |
